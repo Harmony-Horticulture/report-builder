@@ -124,3 +124,4 @@ button.hl-stat.none { cursor: pointer; }
   .hl-jump button { flex: 0 0 auto; background: var(--white); color: var(--brown); border: 1px solid var(--line); font-size: 0.8rem; padding: 8px 12px; border-radius: 20px; }
 }
 .hl-old-note { background: #FFF3D6; color: #7A4F00; border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; margin: 0 0 10px; }
+.hl-card-came { font-size: 0.72rem; color: var(--gray); margin-top: 2px; }

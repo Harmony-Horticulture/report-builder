@@ -238,6 +238,8 @@
     const n = daysBetween(isoDate(new Date(iso)), today());
     return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
   }
+  // "Dec 9, 2026": the day the lead came in
+  const cameIn = (l) => { const v = String(l.lead_date || l.created_at || "").slice(0, 10); return v ? new Date(v + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""; };
   const notesFor = (id) => state.notes.filter((n) => n.lead_id === id);
   const callsFor = (id) => notesFor(id).filter((n) => n.kind === "call");
   // How a due date reads, and how urgent it is
@@ -423,6 +425,7 @@
     return `<article class="hl-card ${d && d.cls === "over" ? "is-over" : ""}" draggable="true" data-id="${esc(l.id)}" data-open="${esc(l.id)}" tabindex="0">
       <div class="hl-card-name">${esc(name(l))}</div>
       ${l.contact_name && l.contact_name !== name(l) ? `<div class="hl-card-sub">${esc(l.contact_name)}</div>` : ""}
+      <div class="hl-card-came">Came in ${esc(cameIn(l))}</div>
       ${l.request ? `<div class="hl-card-ask">${esc(l.request)}</div>` : ""}
       ${sub ? `<div class="hl-tag">${esc(sub)}</div>` : ""}
       ${d ? `<div class="hl-card-next"><span class="hl-due ${d.cls}">${esc(d.text)}</span> ${esc(l.next_steps || "")}</div>` : ""}
