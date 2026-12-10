@@ -320,3 +320,29 @@ td.num, th.num { text-align: right; }
 .mini-table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: .92rem; }
 .mini-table th { text-align: left; color: var(--brown); padding: 4px 12px 4px 0; width: 90px; vertical-align: top; }
 .mini-table td { padding: 4px 0; }
+
+/* Phone menu: bigger buttons that are easy to tap in the field (js/bottomnav.js) */
+@media (max-width: 820px) {
+  .bottomnav { overflow-x: visible; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -2px 10px rgba(0,0,0,0.06); }
+  .bottomnav a.nav-link, .bottomnav button { flex: 1 1 0; min-width: 0; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px 4px; font-size: 0.9rem; font-weight: 600; line-height: 1.15; white-space: normal; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  .bottomnav svg { width: 24px; height: 24px; }
+  .bottomnav .bnav-dots { font-size: 1rem; letter-spacing: 2px; line-height: 1; }
+  .bottomnav:has(svg) .bnav-dots { height: 24px; display: flex; align-items: center; }
+  .main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .bnav-sheet { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+  .bnav-sheet .bnav-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.35); opacity: 0; transition: opacity .2s; }
+  .bnav-sheet .bnav-panel { position: absolute; left: 0; right: 0; bottom: 0; background: var(--white, #fff); border-radius: 16px 16px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s ease; max-height: 80vh; overflow-y: auto; }
+  .bnav-sheet.open { pointer-events: auto; }
+  .bnav-sheet.open .bnav-backdrop { opacity: 1; }
+  .bnav-sheet.open .bnav-panel { transform: none; }
+  .bnav-grip { width: 44px; height: 5px; border-radius: 3px; background: #D0D0D0; margin: 4px auto 10px; }
+  .bnav-list a.nav-link, .bnav-list button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 12px 14px; margin: 0 0 6px; border-radius: 10px; background: #F4F4F4; color: #1A1A1A; font-size: 1.05rem; font-weight: 600; text-align: left; text-decoration: none; box-shadow: none; border: 0; }
+  .bnav-list a.nav-link.active, .bnav-list button.active { background: #E7F4EC; color: #009344; }
+  .bnav-list svg { width: 24px; height: 24px; flex: none; }
+  .bnav-close { width: 100%; min-height: 52px; margin-top: 4px; font-size: 1rem; }
+  body.bnav-locked { overflow: hidden; }
+}
+@media (min-width: 821px) { .bnav-sheet { display: none; } }
+/* Long names and emails wrap instead of widening the page on a phone */
+.rlist .row > div { min-width: 0; }
+.rlist .row .t, .rlist .row .m { overflow-wrap: anywhere; }
