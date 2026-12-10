@@ -275,6 +275,14 @@
       async sendReport({ report, to, message, greet, part, items_for, item_count, extra }) {
         return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, app_url: appUrl() });
       },
+      // A text sent from the person's own phone: recorded in the send history
+      async logText({ report, to, message, items_for, extra }) {
+        const now = new Date().toISOString();
+        const label = `Text ${to}${items_for ? ` (${String(items_for).slice(0, 80)}'s items)` : ""}`;
+        await check(await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: (await sb.auth.getUser()).data.user.id, sent_to: label, message: message || "" }));
+        await check(await sb.from("reports").update({ status: "sent", sent_at: now }).eq("id", report.id).select("id"));
+        report.status = "sent"; report.sent_at = now;
+      },
       sharedFileUrl(token, name, part) {
         return `${cfg.SUPABASE_URL}/storage/v1/object/public/shared-reports/${token}/${part ? part + "/" : ""}${name}`;
       },
@@ -580,6 +588,13 @@
         Object.assign(r, { status: "sent", sent_at: now }, extra ? {} : { sent_to: to });
         save();
         return { ok: true, demo: true };
+      },
+      async logText({ report, to, message, items_for }) {
+        const r = db.reports.find((x) => x.id === report.id);
+        const now = new Date().toISOString();
+        db.sends.push({ id: uid(), report_id: r.id, version: r.version, sent_by: me().id, sent_by_name: me().full_name, sent_to: `Text ${to}${items_for ? ` (${items_for}'s items)` : ""}`, message, sent_at: now });
+        Object.assign(r, { status: "sent", sent_at: now });
+        save();
       },
       demoSharedReport(token, part) {
         const r = db.reports.find((x) => x.share_token === token);
