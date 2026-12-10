@@ -66,7 +66,7 @@
 
   function fileBase(r) {
     const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim();
-    return [safe(r.client_name || r.property || "Client"), safe(r.type_name), r.report_date].filter(Boolean).join(" - ");
+    return [safe(r.client_name || r.property || "Client"), safe(r.type_name), r.report_date, r.items_for ? `For ${safe(r.items_for)}` : ""].filter(Boolean).join(" - ");
   }
 
   function sectionHasContent(sec, c) {
@@ -164,6 +164,76 @@
     return [cons.name, cons.title, cons.credentials, cons.email, cons.phone].filter((x) => x && String(x).trim());
   }
 
+
+  // ---------------------------------------------------------------------
+  // Site visit: arrival and departure, kept as the wall-clock time on the
+  // phone ("09:07"), shown rounded to the nearest quarter hour.
+  // content._visit = { date, start: "HH:MM", end: "HH:MM", show: true }
+  // ---------------------------------------------------------------------
+  const toMins = (hhmm) => { const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const roundQ = (mins) => (mins == null ? null : Math.round(mins / 15) * 15);
+  function clock12(mins) {
+    if (mins == null) return "";
+    mins = ((mins % 1440) + 1440) % 1440;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  }
+  const fmtHours = (h) => (Math.round(h * 100) / 100).toFixed(2).replace(/\.?0+$/, "");
+  function visitInfo(r) {
+    const v = ((r && r.content) || {})._visit;
+    if (!v || toMins(v.start) == null) return null;
+    const start = roundQ(toMins(v.start));
+    const endRaw = toMins(v.end);
+    let end = endRaw == null ? null : roundQ(endRaw);
+    let hours = null;
+    if (end != null) {
+      let diff = end - start;
+      if (diff < 0) diff += 1440; // left after midnight
+      hours = Math.min(24, Math.max(0.25, diff / 60));
+      if (diff === 0) end = start + 15;
+    }
+    const text = end == null ? `Arrived ${clock12(start)}` : `${clock12(start)} to ${clock12(end)} (${fmtHours(hours)} ${hours === 1 ? "hour" : "hours"})`;
+    return { start, end, hours, text, show: v.show !== false, date: v.date || r.report_date, startText: clock12(start), endText: end == null ? "" : clock12(end) };
+  }
+
+  // ---------------------------------------------------------------------
+  // Assigned to: who will do each item. One name, or several separated by
+  // commas ("Stephanie, Landscaper").
+  // ---------------------------------------------------------------------
+  const ASSIGNABLE = ["observations", "photos", "punchlist"];
+  const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const assignees = (v) => String(v || "").split(/\s*(?:,|;|\/|&|\band\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+  // Does an item's "Assigned to" mean this person? Full name or first name.
+  function assignedTo(it, name) {
+    const n = norm(name);
+    if (!n) return false;
+    const first = n.split(" ")[0];
+    // "Stephanie" matches "Stephanie Lara" either way round
+    return assignees(it.assigned).some((a) => { const x = norm(a); return x === n || (!x.includes(" ") && x === first) || (!n.includes(" ") && x.split(" ")[0] === n); });
+  }
+  const itemHasContent = (it) => !!(it.photo || String(it.text || it.note || it.recommendation || "").trim());
+  function itemsFor(r, name) {
+    const out = [];
+    for (const s of (r && r.sections) || []) {
+      if (!ASSIGNABLE.includes(s.kind)) continue;
+      for (const it of (((r.content || {})[s.key] || {}).items || [])) if (itemHasContent(it) && assignedTo(it, name)) out.push(it);
+    }
+    return out;
+  }
+  // A copy of the report with only the items assigned to one person, for a
+  // team member or contractor. Notes and priorities stay with the client copy.
+  function forRecipient(r, rec) {
+    const copy = JSON.parse(JSON.stringify(r));
+    const name = rec.match || rec.name;
+    copy.sections = copy.sections.filter((s) => ASSIGNABLE.includes(s.kind));
+    for (const s of copy.sections) {
+      const c = copy.content[s.key] || { items: [] };
+      c.items = (c.items || []).filter((it) => assignedTo(it, name));
+    }
+    copy.items_for = rec.name || name;
+    return copy;
+  }
+
   // photoUrl(photo) returns a URL string for a photo object
   function reportHtml(r, photoUrl) {
     const content = r.content || {};
@@ -173,6 +243,8 @@
       ["Contact", r.contact_name],
       ["Consultant", (r.consultant && r.consultant.name) || ""],
       ["Date", niceDate(r.report_date)],
+      ["Time on site", visitInfo(r) && visitInfo(r).show ? visitInfo(r).text : ""],
+      ["Items for", r.items_for || ""],
     ].filter(([, v]) => v && String(v).trim());
 
     let body = "";
@@ -195,6 +267,7 @@
           } else if (String(text || "").trim()) {
             body += `<div class="rp-rich">${richHtml(text)}</div>`;
           }
+          if (String(it.assigned || "").trim()) body += `<p class="rp-assigned"><span class="rp-label">Assigned to:</span> ${esc(it.assigned)}</p>`;
           body += `</div></div>`;
         }
       }
@@ -246,5 +319,5 @@
       </article>`;
   }
 
-  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, shortDate, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken };
+  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, shortDate, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
 })();

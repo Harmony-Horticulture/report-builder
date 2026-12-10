@@ -87,6 +87,8 @@
       ["Contact", r.contact_name],
       ["Consultant", (r.consultant && r.consultant.name) || ""],
       ["Date", R.niceDate(r.report_date)],
+      ["Time on site", R.visitInfo(r) && R.visitInfo(r).show ? R.visitInfo(r).text : ""],
+      ["Items for", r.items_for || ""],
     ].filter(([, v]) => v && String(v).trim());
   }
 
@@ -182,7 +184,9 @@
     const greet = String(report.contact_name || "").trim();
     const when = R.niceDate(report.report_date);
     children.push(new d.Paragraph({ style: "HHBody", spacing: { after: 200 }, children: [t(
-      isPunch
+      report.items_for
+        ? `Prepared for ${report.items_for}. These are the items from our visit to ${property} on ${when} that are assigned to you.`
+        : isPunch
         ? `${greet ? `Prepared for ${greet}. ` : ""}Thank you for trusting us with the care of ${property}. Below is the punch list from our inspections, with the priority, who it is assigned to and where each item stands as of ${when}.`
         : isPhotoReport
         ? `${greet ? `Prepared for ${greet}. ` : ""}Thank you for trusting us with the care of ${property}. Below are the photos and notes from our visit on ${when}, so you can see exactly what we saw and what comes next.`
@@ -211,6 +215,7 @@
             if (String(it.text || "").trim()) text.push(label("Observation:"), ...rich(it.text));
             if (String(it.recommendation || "").trim()) text.push(label("Recommendation:", { spacing: { before: 120, after: 40 } }), ...rich(it.recommendation));
           } else if (String(it.note || "").trim()) text.push(...rich(it.note));
+          if (String(it.assigned || "").trim()) text.push(new d.Paragraph({ style: "HHBody", spacing: { before: 120, after: 40 }, children: [t("Assigned to: ", { bold: true, color: BROWN }), t(it.assigned)] }));
           const last = n === items.length - 1;
           const rowBorder = last ? none : { style: d.BorderStyle.SINGLE, size: 4, color: "E2E2E2" };
           const cells = p
@@ -493,6 +498,7 @@
             if (String(it.text || "").trim()) parts.push(["Observation:", it.text]);
             if (String(it.recommendation || "").trim()) parts.push(["Recommendation:", it.recommendation]);
           } else if (String(it.note || "").trim()) parts.push([null, it.note]);
+          if (String(it.assigned || "").trim()) parts.push(["Assigned to:", it.assigned]);
           const textH = parts.reduce((h, [l, t]) => h + (l ? 15 : 0) + richHeight(t, tw), 0);
           let size = null;
           if (p) size = fit(p.w, p.h, PW, PH);

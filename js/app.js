@@ -14,7 +14,7 @@
   const state = {
     me: null, clients: [], types: [], settings: { ai_polish_enabled: false, dictation_terms: [] },
     people: [], report: null, saveTimer: null, saving: null, dirty: false, filters: {},
-    punchOpen: new Set(), punchHideDone: false,
+    punchOpen: new Set(), punchHideDone: false, viewAs: "",
   };
   const isAdmin = () => state.me && state.me.role === "admin";
 
@@ -281,6 +281,10 @@
     return c;
   }
 
+  // Site visit: opening a new report is the arrival time on the property
+  const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const newVisit = () => ({ date: todayIso(), start: nowHHMM(), end: "", show: true });
+
   async function startReport(typeId) {
     const t = state.types.find((x) => x.id === typeId);
     try {
@@ -288,7 +292,7 @@
       const r = await S.createReport({
         type_id: t.id, type_name: t.name, sections, client_id: null, client_name: "", property: "", community: "",
         contact_name: "", contact_email: "", report_date: todayIso(), consultant: consultantOf(state.me),
-        content: emptyContent(sections), status: "draft", version: 1,
+        content: { ...emptyContent(sections), _visit: newVisit() }, status: "draft", version: 1,
       });
       location.hash = "#/report/" + r.id;
     } catch (e) { fail(e); }
@@ -405,11 +409,199 @@
         </div>
       </div>
 
+      ${visitCard(r)}
+      ${recipientsCard(r)}
+
       ${r.sections.map((s) => sectionEditor(s, r.content[s.key], urls)).join("")}
 
-      <div class="btn-row" style="justify-content:flex-end"><button id="previewBtn2" type="button">Preview report</button></div>`;
+      <div class="btn-row" style="justify-content:flex-end"><button id="previewBtn2" type="button">Preview report</button></div>
+      <datalist id="assigneeNames">${assigneeOptions(r).map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
 
     bindEditor();
+  }
+
+  // =====================================================================
+  // Site visit: arrival and departure times for the inspection, rounded to
+  // the nearest quarter hour, and logged as ONE time entry in the Time Tracker
+  // =====================================================================
+  const visitOf = (r) => r.content._visit || null;
+  function visitCard(r) {
+    const v = visitOf(r);
+    const info = R.visitInfo(r);
+    if (!v || !info) {
+      return `<div class="card visit-card"><h2>Site visit</h2>
+        <p class="sec-help">Record when you got to the property and when you left. It becomes one time entry in the Time Tracker.</p>
+        <button type="button" id="visitStart">I'm at the property now</button></div>`;
+    }
+    const logged = v.entry_id;
+    return `<div class="card visit-card"><h2>Site visit</h2>
+      <div class="visit-grid">
+        <div class="field"><label for="vStart">Arrived</label><input id="vStart" type="time" step="60" value="${esc(v.start || "")}" ${logged ? "disabled" : ""}><div class="hint">Counts as ${esc(info.startText)}</div></div>
+        <div class="field"><label for="vEnd">Left</label>${v.end
+          ? `<input id="vEnd" type="time" step="60" value="${esc(v.end)}" ${logged ? "disabled" : ""}><div class="hint">Counts as ${esc(info.endText)}</div>`
+          : `<button type="button" id="visitLeave" class="leave-btn">I'm leaving the property</button><div class="hint">Tap as you leave</div>`}</div>
+        <div class="field"><label>Time on site</label><div class="visit-total">${info.hours == null ? "Still on site" : `${esc(R.fmtHours(info.hours))} h`}</div><div class="hint">Rounded to the nearest quarter hour</div></div>
+      </div>
+      <label class="check"><input type="checkbox" id="vShow" ${v.show !== false ? "checked" : ""}> Show the arrival and departure times on the report</label>
+      <div class="btn-row" style="margin-top:10px">
+        ${logged ? `<span class="small"><b>✓ Logged in the Time Tracker</b> (${esc(R.fmtHours(v.entry_hours || info.hours || 0))} h). To change it, edit the entry there.</span>`
+          : info.hours != null ? `<button type="button" id="visitLog">Log this visit in the Time Tracker</button>` : ""}
+        ${!logged ? `<button type="button" class="ghost small" id="visitClear">Clear times</button>` : ""}
+      </div></div>`;
+  }
+
+  // Services for the time entry: the person's own first, a Site Inspection one picked for them
+  async function visitServices() {
+    if (!state.services) state.services = await S.listServices();
+    const me = state.me;
+    const names = [me.full_name, me.qb_name].filter(Boolean).map((n) => n.toLowerCase().trim());
+    const first = (n) => n.split(/\s+/)[0];
+    const isMine = (sv) => { const f = String(sv.for_person || "").toLowerCase().trim(); return f && names.some((n) => n === f || first(n) === first(f)); };
+    const mine = state.services.filter(isMine), everyone = state.services.filter((sv) => !sv.for_person);
+    const pick = mine.find((sv) => /site inspection/i.test(sv.name)) || everyone.find((sv) => /site (visit|inspection)/i.test(sv.name)) || (mine.length === 1 ? mine[0] : null);
+    return { mine, everyone, pick };
+  }
+
+  async function logVisit() {
+    const r = state.report;
+    const v = visitOf(r), info = R.visitInfo(r);
+    if (!r.client_id) { toast("Pick the client first, then log the visit.", true); return; }
+    if (!info || info.hours == null) return;
+    let sv;
+    try { sv = await visitServices(); } catch (e) { return fail(e); }
+    const opt = (x) => `<option value="${x.id}" ${sv.pick && sv.pick.id === x.id ? "selected" : ""}>${esc(x.name)}${x.billable ? "" : " (non-billable)"}</option>`;
+    const desc = `${r.type_name}${r.property ? ` · ${r.property}` : ""}`.slice(0, 500);
+    const { m, close } = modal(`<h2>Log this visit</h2>
+      <p class="small muted">One time entry for the visit, in the Time Tracker under your name.</p>
+      <table class="mini-table"><tbody>
+        <tr><th>Client</th><td>${esc(r.client_name)}${r.property && r.property !== r.client_name ? ` · ${esc(r.property)}` : ""}</td></tr>
+        <tr><th>Date</th><td>${esc(R.niceDate(info.date))}</td></tr>
+        <tr><th>On site</th><td>${esc(info.text)}</td></tr></tbody></table>
+      <div class="field"><label for="lvService">Service <span class="req">*</span></label>
+        <select id="lvService"><option value="">Choose…</option>${sv.mine.length ? `<optgroup label="Yours">${sv.mine.map(opt).join("")}</optgroup><optgroup label="Everyone">${sv.everyone.map(opt).join("")}</optgroup>` : sv.everyone.map(opt).join("")}</select></div>
+      <div class="field"><label for="lvDesc">Description <span class="req">*</span></label><textarea id="lvDesc" maxlength="500" rows="3">${esc(desc)}</textarea></div>
+      <div id="lvErr" class="error-text"></div>
+      <div class="btn-row" style="justify-content:flex-end"><button class="secondary" data-cancel>Not now</button><button data-save>Log ${esc(R.fmtHours(info.hours))} hours</button></div>`);
+    $("[data-cancel]", m).onclick = close;
+    $("[data-save]", m).onclick = async (ev) => {
+      const service = $("#lvService", m).value, description = $("#lvDesc", m).value.trim();
+      if (!service) { $("#lvErr", m).textContent = "Pick the service."; return; }
+      if (!description) { $("#lvErr", m).textContent = "Add a short description."; return; }
+      ev.currentTarget.disabled = true;
+      try {
+        const id = await S.saveVisitEntry({ client_id: r.client_id, property: r.property || "", entry_date: info.date, hours: info.hours,
+          service_type_id: service, description, site_minimum_amount: "", origination: false });
+        v.entry_id = id; v.entry_hours = info.hours;
+        scheduleSave(); await flushSave();
+        close(); await redraw();
+        toast(`Logged ${R.fmtHours(info.hours)} hours in the Time Tracker.`);
+      } catch (e) { ev.currentTarget.disabled = false; $("#lvErr", m).textContent = S.friendlyError(e); }
+    };
+  }
+
+  function bindVisit() {
+    const r = state.report;
+    const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+    on("#visitStart", async () => { r.content._visit = newVisit(); scheduleSave(); await redraw(); toast("Arrival time saved."); });
+    on("#visitLeave", async () => {
+      visitOf(r).end = nowHHMM(); scheduleSave(); await redraw();
+      const info = R.visitInfo(r);
+      toast(`Departure saved: ${info.text}.`);
+      logVisit();
+    });
+    on("#visitLog", () => logVisit());
+    on("#visitClear", async () => {
+      if (!(await confirmBox("Clear the visit times?", "The arrival and departure times are removed from this report.", "Clear"))) return;
+      delete r.content._visit; scheduleSave(); await redraw();
+    });
+    const t = (sel, key) => { const el = $(sel); if (el) el.onchange = async () => { visitOf(r)[key] = el.value; scheduleSave(); await redraw(); }; };
+    t("#vStart", "start"); t("#vEnd", "end");
+    const sh = $("#vShow");
+    if (sh) sh.onchange = () => { visitOf(r).show = sh.checked; scheduleSave(); };
+  }
+
+  // =====================================================================
+  // Recipients: besides the client, who else gets this report. Each gets
+  // the whole report, or only the items assigned to them (team members
+  // like Stephanie, the landscaper)
+  // =====================================================================
+  const recipientsOf = (r) => r.content._recipients || (r.content._recipients = []);
+  const recId = () => (crypto.randomUUID ? crypto.randomUUID() : uid());
+  const teamNames = () => state.people.filter((p) => p.active !== false && p.full_name).map((p) => p.full_name);
+  function assigneeOptions(r) {
+    const used = [];
+    for (const s of r.sections) if (R.ASSIGNABLE.includes(s.kind)) for (const it of (r.content[s.key].items || [])) used.push(...R.assignees(it.assigned));
+    const recs = (r.content._recipients || []).map((x) => x.name);
+    const seen = new Set(), out = [];
+    for (const n of [...teamNames(), ...recs, ...used, "Landscaper"]) { const k = String(n || "").trim(); if (k && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); out.push(k); } }
+    return out;
+  }
+  // Assigned-to names on this report that nobody receives yet
+  function unsentAssignees(r) {
+    const recs = recipientsOf(r).filter((x) => x.gets === "mine");
+    const names = new Set();
+    for (const s of r.sections) if (R.ASSIGNABLE.includes(s.kind)) for (const it of (r.content[s.key].items || [])) {
+      for (const a of R.assignees(it.assigned)) if (!recs.some((x) => R.assignedTo({ assigned: a }, x.name))) names.add(a);
+    }
+    return [...names];
+  }
+  function recipientsCard(r) {
+    const recs = recipientsOf(r);
+    const missing = unsentAssignees(r);
+    return `<div class="card"><h2>Who gets this report</h2>
+      <p class="sec-help">The client (contact email above) gets the whole report. Add anyone else here: they can get the whole report, or only the items assigned to them.</p>
+      ${recs.map((x) => {
+        const n = x.gets === "mine" ? R.itemsFor(r, x.name).length : null;
+        return `<div class="rec-row" data-rec="${esc(x.id)}">
+          <div class="field"><label>Name</label><input data-recf="name" value="${esc(x.name || "")}" list="assigneeNames" placeholder="e.g. Stephanie Lara" autocomplete="off"></div>
+          <div class="field"><label>Email</label><input data-recf="email" type="email" value="${esc(x.email || "")}" placeholder="name@example.com"></div>
+          <div class="field"><label>Gets</label><select data-recf="gets">
+            <option value="mine" ${x.gets === "mine" ? "selected" : ""}>Only their items</option>
+            <option value="all" ${x.gets !== "mine" ? "selected" : ""}>The whole report</option></select>
+            <div class="hint">${n == null ? "Same as the client" : `${n} item${n === 1 ? "" : "s"} assigned to ${esc(String(x.name || "them").split(" ")[0] || "them")}`}</div></div>
+          <button type="button" class="ghost small rec-del" data-recdel="${esc(x.id)}" aria-label="Remove">✕</button>
+        </div>`;
+      }).join("")}
+      <div class="btn-row"><button type="button" class="secondary small" id="recAdd">+ Add a recipient</button>
+        ${missing.map((nm) => `<button type="button" class="ghost small" data-recquick="${esc(nm)}">+ ${esc(nm)} (their items)</button>`).join("")}</div>
+    </div>`;
+  }
+  function personByName(name) {
+    const n = String(name || "").trim().toLowerCase();
+    if (!n) return null;
+    return state.people.find((p) => String(p.full_name || "").toLowerCase() === n) ||
+      state.people.find((p) => !n.includes(" ") && String(p.full_name || "").toLowerCase().split(" ")[0] === n) || null;
+  }
+  function bindRecipients() {
+    const r = state.report;
+    const recs = recipientsOf(r);
+    const add = async (name) => {
+      const p = personByName(name);
+      recs.push({ id: recId(), name: p ? p.full_name : name || "", email: p ? p.email || "" : "", gets: "mine" });
+      scheduleSave(); await redraw();
+      if (!name) { const rows = $$(".rec-row input[data-recf=name]"); if (rows.length) rows[rows.length - 1].focus(); }
+    };
+    const ra = $("#recAdd"); if (ra) ra.onclick = () => add("");
+    $$("[data-recquick]").forEach((b) => (b.onclick = () => add(b.dataset.recquick)));
+    $$("[data-recdel]").forEach((b) => (b.onclick = async () => { recs.splice(recs.findIndex((x) => x.id === b.dataset.recdel), 1); scheduleSave(); await redraw(); }));
+    $$(".rec-row").forEach((row) => {
+      const x = recs.find((y) => y.id === row.dataset.rec);
+      $$("[data-recf]", row).forEach((el) => {
+        el.oninput = () => { x[el.dataset.recf] = el.value.trim(); scheduleSave(); };
+        // Updated in place (no redraw) so tapping on to the next box keeps working
+        el.onchange = () => {
+          x[el.dataset.recf] = el.value.trim();
+          // A teammate's name fills in their email
+          if (el.dataset.recf === "name" && !x.email) {
+            const p = personByName(x.name);
+            if (p && p.email) { x.email = p.email; $("[data-recf=email]", row).value = p.email; }
+          }
+          const n = x.gets === "mine" ? R.itemsFor(r, x.name).length : null;
+          $(".hint", row).textContent = n == null ? "Same as the client" : `${n} item${n === 1 ? "" : "s"} assigned to ${String(x.name || "them").split(" ")[0] || "them"}`;
+          scheduleSave();
+        };
+      });
+    });
   }
 
   function sectionEditor(s, c, urls) {
@@ -440,6 +632,8 @@
                 ? textArea(`item:${s.key}:${it.id}:note`, it.note, { placeholder: "Short note about this photo", rows: 3, label: "Note" })
                 : textArea(`item:${s.key}:${it.id}:text`, it.text, { placeholder: "What you saw", rows: 3, label: "Observation" }) +
                   textArea(`item:${s.key}:${it.id}:recommendation`, it.recommendation, { placeholder: "What should be done", rows: 3, label: "Recommendation" })}
+              <div class="field assign-field"><label for="as_${esc(it.id)}">Assigned to <span class="muted small" style="font-weight:400">(who will do it)</span></label>
+                <input id="as_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:assigned" value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team, e.g. Stephanie or Landscaper" autocomplete="off"></div>
             </div>
           </div>
         </div>`).join("");
@@ -506,7 +700,6 @@
     const items = c.items || [];
     const k = esc(s.key);
     const hide = state.punchHideDone;
-    const names = [...new Set(items.map((i) => String(i.assigned || "").trim()).filter(Boolean))].sort();
     const groups = [];
     for (const it of items) {
       let g = groups.find((x) => x.date === (it.date || ""));
@@ -562,7 +755,7 @@
               <div class="punch-grid">
                 <div class="field"><label>Priority</label><select data-path="item:${k}:${id}:tier" data-redraw>${opt(TIER_OPTS, it.tier)}</select></div>
                 <div class="field"><label>Status</label><select data-path="item:${k}:${id}:status" data-redraw>${opt(STATUS_OPTS, st)}</select></div>
-                <div class="field"><label>Assigned to</label><input data-path="item:${k}:${id}:assigned" data-redraw value="${esc(it.assigned || "")}" list="pnames_${k}" placeholder="Name or team"></div>
+                <div class="field"><label>Assigned to</label><input data-path="item:${k}:${id}:assigned" data-redraw value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team" autocomplete="off"></div>
                 <div class="field"><label>Approval</label><select data-path="item:${k}:${id}:approval" data-redraw>${opt([["no", "Not needed"], ["yes", "Needed"]], it.approval || "no")}</select></div>
                 <div class="field"><label>Inspection date</label><input type="date" data-path="item:${k}:${id}:date" data-redraw value="${esc(it.date || "")}"></div>
               </div>
@@ -576,7 +769,6 @@
         </details>`;
       }).join("");
     }
-    html += `<datalist id="pnames_${k}">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
     html += `<div class="btn-row" style="margin-top:12px"><button type="button" data-addpunch data-sec="${k}">+ Add item</button>
       <label class="btn secondary" style="margin:0">Add several photos<input type="file" accept="image/*" multiple data-multi data-sec="${k}" style="display:none"></label></div>`;
     return html;
@@ -653,6 +845,8 @@
 
   function bindEditor() {
     const r = state.report;
+    bindVisit();
+    bindRecipients();
     $$("[data-path]").forEach((el) => {
       el.oninput = el.onchange = () => { setPath(r, el.dataset.path, el.value); scheduleSave(); };
       if (el.tagName === "TEXTAREA") el.onkeydown = bulletEnter;
@@ -892,6 +1086,9 @@
     r.contact_name = c.contact_name || (prev && prev.contact_name) || c.name;
     r.contact_email = firstEmail(c.contact_email) || (prev && prev.contact_email) || "";
     if (!r.community && prev) r.community = prev.community || "";
+    // Same people get it as last time (each can be changed or removed)
+    const prevRecs = prev && prev.content && prev.content._recipients;
+    if (prevRecs && prevRecs.length && !(r.content._recipients || []).length) r.content._recipients = prevRecs.map((x) => ({ ...x, id: recId() }));
     scheduleSave(); await redraw();
   }
 
@@ -1049,6 +1246,11 @@
     const sends = await S.listSends(r.id);
     const polished = r.content._polish && Object.keys(r.content._polish).length;
     const sent = r.status === "sent";
+    // See (and download) the copy a team member or the landscaper gets
+    const teamRecs = recipientsOf(r).filter((x) => x.gets === "mine" && String(x.name || "").trim());
+    if (state.viewAs && !teamRecs.some((x) => x.id === state.viewAs)) state.viewAs = "";
+    const viewRec = teamRecs.find((x) => x.id === state.viewAs);
+    const shown = viewRec ? R.forRecipient(r, viewRec) : r;
     $("#view").innerHTML = `
       <div class="toolbar">
         <div><span class="eyebrow">${esc(r.type_name)}</span> ${statusBadge(r.status)}${r.version > 1 ? ` <span class="small muted">version ${r.version}</span>` : ""}</div>
@@ -1061,8 +1263,12 @@
           ${sent ? `<button id="resendBtn" type="button" class="secondary">Send again</button>` : `<button id="sendBtn" type="button">Send</button>`}
         </div>
       </div>
-      ${sent ? `<div class="notice">Sent ${esc(new Date(r.sent_at).toLocaleString())} to ${esc(r.sent_to)}. Sent reports are locked so we keep exactly what the client received. Editing makes a new version.</div>` : ""}
-      <div class="preview-wrap">${R.reportHtml(r, (p) => urls[p.id] || "")}</div>
+      ${teamRecs.length ? `<div class="view-as"><label for="viewAs">Showing</label><select id="viewAs">
+        <option value="">The whole report (client's copy)</option>
+        ${teamRecs.map((x) => `<option value="${esc(x.id)}" ${x.id === state.viewAs ? "selected" : ""}>Only ${esc(x.name)}'s items (${R.itemsFor(r, x.name).length})</option>`).join("")}
+      </select><span class="small muted">Word and PDF download what's showing.</span></div>` : ""}
+      ${sent ? `<div class="notice">Sent ${esc(new Date(r.sent_at).toLocaleString())} to ${esc(r.sent_to || "")}. Sent reports are locked so we keep exactly what the client received. Editing makes a new version.</div>` : ""}
+      <div class="preview-wrap">${R.reportHtml(shown, (p) => urls[p.id] || "")}</div>
       ${sends.length ? `<div class="card" style="margin-top:20px"><h2>Send history</h2>${sends.map((s) => `<div class="small" style="padding:6px 0;border-top:1px solid var(--line)">Version ${s.version} sent to <b>${esc(s.sent_to)}</b> on ${esc(new Date(s.sent_at).toLocaleString())}${s.sent_by_name ? ` by ${esc(s.sent_by_name)}` : ""}</div>`).join("")}</div>` : ""}`;
 
     $("#editBtn").onclick = async () => {
@@ -1073,8 +1279,10 @@
       }
       location.hash = "#/report/" + r.id;
     };
-    $("#docxBtn").onclick = () => exportFile(r, "docx");
-    $("#pdfBtn").onclick = () => exportFile(r, "pdf");
+    $("#docxBtn").onclick = () => exportFile(shown, "docx");
+    $("#pdfBtn").onclick = () => exportFile(shown, "pdf");
+    const va = $("#viewAs");
+    if (va) va.onchange = () => { state.viewAs = va.value; renderReview(r.id); };
     if ($("#sendBtn")) $("#sendBtn").onclick = () => openSend(r);
     if ($("#resendBtn")) $("#resendBtn").onclick = () => openSend(r);
     if ($("#polishBtn")) $("#polishBtn").onclick = () => runPolish(r);
@@ -1161,14 +1369,27 @@
     return `Subject: Property Report · ${r.property || r.client_name}\n\n${first ? `Hi ${first},` : "Hello,"}\n\nYour ${r.type_name} for ${r.property || r.client_name} is ready.\n\n${message ? message + "\n\n" : ""}[ View your report ]  (opens in your browser, with Download and Print)\n\n${sig}`;
   }
   function openSend(r) {
+    const recs = recipientsOf(r).filter((x) => String(x.name || x.email || "").trim());
+    const count = (x) => (x.gets === "mine" ? R.itemsFor(r, x.name).length : null);
     const { m, close } = modal(`
       <h2>Send report</h2>
-      <div class="field"><label for="sTo">Client email <span class="req">*</span></label><input id="sTo" type="email" value="${esc(r.contact_email)}"></div>
-      <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
-      ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message" })}
-      <p class="small" style="font-weight:600;margin-bottom:4px">What they'll get</p>
+      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report</label>
+      <div class="grid2">
+        <div class="field"><label for="sTo">Client email</label><input id="sTo" type="email" value="${esc(r.contact_email)}"></div>
+        <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
+      </div>
+      ${recs.length ? `<p class="small" style="font-weight:600;margin:4px 0">Also send to</p>
+        ${recs.map((x) => {
+          const n = count(x);
+          const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.email || "") && n !== 0;
+          return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
+            <span><b>${esc(x.name || x.email)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}<br>
+            <span class="small muted">${x.email ? esc(x.email) : "No email yet: add it under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
+        }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
+      ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message (goes to everyone)" })}
+      <p class="small" style="font-weight:600;margin-bottom:4px">What the client gets</p>
       <div class="email-preview" id="sPrev"></div>
-      <p class="hint">Replies go to ${esc(r.consultant.email || "you")}.${S.mode === "demo" ? " Demo mode: nothing is emailed; you'll get the client link to try." : ""}</p>
+      <p class="hint">Replies go to ${esc(r.consultant.email || "you")}.${S.mode === "demo" ? " Demo mode: nothing is emailed; you'll get the links to try." : ""}</p>
       <div id="sErr" class="error-text"></div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="secondary" data-cancel>Cancel</button><button data-send>Send Report</button></div>`);
     const msg = $("textarea", m);
@@ -1177,38 +1398,66 @@
     $("[data-mic]", m).onclick = (e) => toggleDictation(e.currentTarget);
     $("[data-cancel]", m).onclick = close;
     $("[data-send]", m).onclick = async (ev) => {
+      const clientOn = $("#sClientOn", m).checked;
       const to = $("#sTo", m).value.trim();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { $("#sErr", m).textContent = "Enter a valid email address."; return; }
+      const extras = $$("[data-rec]", m).filter((c) => c.checked).map((c) => recs.find((x) => x.id === c.dataset.rec));
+      if (clientOn && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { $("#sErr", m).textContent = "Enter a valid client email address, or untick Client."; return; }
+      if (!clientOn && !extras.length) { $("#sErr", m).textContent = "Tick at least one person to send to."; return; }
       const btn = ev.currentTarget;
       btn.disabled = true; btn.textContent = "Sending…";
+      const message = msg.value.trim();
+      const done = [];
       try {
-        r.contact_email = to;
-        r.contact_name = $("#sName", m).value.trim();
+        if (clientOn) { r.contact_email = to; r.contact_name = $("#sName", m).value.trim(); }
         await S.saveReport(r);
-        // The client's copy: a PDF plus the report with photos built in
         const photos = await X.loadPhotos(r, S.photoUrl);
-        const pdf = await X.buildPdf(r, photos);
-        const snap = JSON.parse(JSON.stringify(r));
-        delete snap.content._polish;
-        for (const s of snap.sections) if (s.kind === "punchlist" && snap.content[s.key]) {
-          const map = await X.mapImage(snap.content[s.key].items);
-          if (map) snap.content[s.key].mapImage = map.dataUrl;
+        // A copy to open from the email: a PDF plus the report with photos built in
+        const share = async (rep, part) => {
+          const pdf = await X.buildPdf(rep, photos);
+          const snap = JSON.parse(JSON.stringify(rep));
+          delete snap.content._polish; delete snap.content._recipients;
+          if (snap.content._visit) { delete snap.content._visit.entry_id; delete snap.content._visit.entry_hours; }
+          for (const s of snap.sections) if (s.kind === "punchlist" && snap.content[s.key]) {
+            const map = await X.mapImage(snap.content[s.key].items);
+            if (map) snap.content[s.key].mapImage = map.dataUrl;
+          }
+          for (const s of snap.sections) for (const it of ((snap.content[s.key] || {}).items || [])) {
+            if (it.photo && photos.get(it.photo.id)) it.photo = { id: it.photo.id, w: it.photo.w, h: it.photo.h, dataUrl: photos.get(it.photo.id).dataUrl };
+          }
+          const json = new Blob([JSON.stringify({ report: snap, file_name: R.fileBase(rep), sent_at: new Date().toISOString() })], { type: "application/json" });
+          const files = [["report.pdf", pdf, "application/pdf"], ["report.json", json, "application/json"]];
+          if (!part) files.push([`version-${r.version}.pdf`, pdf, "application/pdf"]);
+          return S.shareReport(r, files, part);
+        };
+        let fullLink = null;
+        const whole = async () => fullLink || (fullLink = await share(r, null));
+        if (clientOn) {
+          const link = await whole();
+          await S.sendReport({ report: r, to, message });
+          done.push({ who: to, what: "the whole report", link });
         }
-        for (const s of snap.sections) for (const it of ((snap.content[s.key] || {}).items || [])) {
-          if (it.photo && photos.get(it.photo.id)) it.photo = { id: it.photo.id, w: it.photo.w, h: it.photo.h, dataUrl: photos.get(it.photo.id).dataUrl };
+        for (const x of extras) {
+          btn.textContent = `Sending to ${x.name || x.email}…`;
+          if (x.gets === "mine") {
+            const copy = R.forRecipient(r, x);
+            const link = await share(copy, x.id);
+            await S.sendReport({ report: r, to: x.email, message, greet: x.name, part: x.id, items_for: x.name, item_count: R.itemsFor(r, x.name).length, extra: true });
+            done.push({ who: `${x.name} (${x.email})`, what: "their items", link });
+          } else {
+            const link = await whole();
+            await S.sendReport({ report: r, to: x.email, message, greet: x.name, extra: true });
+            done.push({ who: `${x.name || ""} (${x.email})`.trim(), what: "the whole report", link });
+          }
         }
-        const json = new Blob([JSON.stringify({ report: snap, file_name: R.fileBase(r), sent_at: new Date().toISOString() })], { type: "application/json" });
-        const link = await S.shareReport(r, [["report.pdf", pdf, "application/pdf"], ["report.json", json, "application/json"], [`version-${r.version}.pdf`, pdf, "application/pdf"]]);
-        await S.sendReport({ report: r, to, message: msg.value.trim() });
         close();
         const { m: m2, close: c2 } = modal(`<h2>Report sent</h2>
-          <p>${S.mode === "demo" ? "In demo mode nothing is emailed, but" : "The email is on its way to"} <b>${esc(to)}</b>${S.mode === "demo" ? " would get this link:" : ". Their link:"}</p>
-          <p><a href="${esc(link)}" target="_blank" rel="noopener">Open what the client sees</a></p>
+          <p>${S.mode === "demo" ? "In demo mode nothing is emailed. These are the links each person would get:" : "The emails are on their way:"}</p>
+          <ul class="sent-list">${done.map((d) => `<li><b>${esc(d.who)}</b>: ${esc(d.what)} · <a href="${esc(d.link)}" target="_blank" rel="noopener">open what they see</a></li>`).join("")}</ul>
           <div class="btn-row" style="justify-content:flex-end"><button data-ok>Done</button></div>`);
         $("[data-ok]", m2).onclick = () => { c2(); renderReview(r.id); };
       } catch (e) {
         btn.disabled = false; btn.textContent = "Send Report";
-        $("#sErr", m).textContent = S.friendlyError(e);
+        $("#sErr", m).textContent = (done.length ? `Sent to ${done.map((d) => d.who).join(", ")}, then stopped: ` : "") + S.friendlyError(e);
       }
     };
   }
@@ -1487,8 +1736,8 @@
       if (!me.active) { await S.signOut(); renderSignIn("Your access has been turned off. Ask an admin."); return; }
       if (me.needs_password) { renderSetPassword(); return; }
       state.me = me;
-      const [clients, types, settings] = await Promise.all([S.listClients(), S.listReportTypes(), S.getSettings()]);
-      state.clients = clients; state.types = types; state.settings = settings;
+      const [clients, types, settings, people] = await Promise.all([S.listClients(), S.listReportTypes(), S.getSettings(), S.listPeople().catch(() => [])]);
+      state.clients = clients; state.types = types; state.settings = settings; state.people = people || [];
       R.setMapToken(settings.map_token);
       // Admins land on the dashboard when they first open the app (once per visit)
       if (isAdmin() && S.mode !== "demo" && !location.hash.replace(/^#\/?/, "")) {

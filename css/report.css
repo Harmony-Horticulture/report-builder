@@ -13,6 +13,8 @@
 .rp-rich li { margin-bottom: 3px; }
 .rp-rich li::marker { color: #009344; }
 .rp-label { font-weight: 700; color: #5F351B; margin: 4px 0 3px; }
+.rp-assigned { margin: 8px 0 0; font-size: .95em; }
+.rp-assigned .rp-label { display: inline; margin: 0; }
 .rp-obs { display: grid; grid-template-columns: 290px 1fr; gap: 20px; padding: 14px 0; border-bottom: 1px solid #E2E2E2; break-inside: avoid; page-break-inside: avoid; }
 .rp-obs.no-photo { grid-template-columns: 1fr; }
 .rp-photo img { width: 100%; height: auto; max-height: 360px; object-fit: contain; object-position: left top; display: block; }

@@ -250,7 +250,15 @@
       },
 
       // Share and send (RC-26, RC-27)
-      async shareReport(report, files) {
+      // Time Tracker services and a time entry for a site visit (same database)
+      async listServices() {
+        return check(await sb.from("service_types").select("id, name, for_person, billable, sort_order, active").eq("active", true).order("sort_order").order("name"));
+      },
+      async saveVisitEntry(entry) {
+        return check(await sb.rpc("save_entry", { p_entry: entry, p_materials: [] }));
+      },
+
+      async shareReport(report, files, part) {
         let token = report.share_token;
         if (!token) {
           token = uid();
@@ -259,15 +267,16 @@
         }
         const bucket = sb.storage.from("shared-reports");
         for (const [name, blob, type] of files) {
-          await check(await bucket.upload(`${token}/${name}`, blob, { contentType: type, upsert: true, cacheControl: "60" }));
+          await check(await bucket.upload(`${token}/${part ? part + "/" : ""}${name}`, blob, { contentType: type, upsert: true, cacheControl: "60" }));
         }
-        return `${appUrl()}view.html?r=${token}`;
+        return `${appUrl()}view.html?r=${token}${part ? "&p=" + part : ""}`;
       },
-      async sendReport({ report, to, message }) {
-        return callFunction("send-report", { report_id: report.id, to, message, app_url: appUrl() });
+      // extra: a recipient besides the client. part: their own copy (only their items)
+      async sendReport({ report, to, message, greet, part, items_for, item_count, extra }) {
+        return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, app_url: appUrl() });
       },
-      sharedFileUrl(token, name) {
-        return `${cfg.SUPABASE_URL}/storage/v1/object/public/shared-reports/${token}/${name}`;
+      sharedFileUrl(token, name, part) {
+        return `${cfg.SUPABASE_URL}/storage/v1/object/public/shared-reports/${token}/${part ? part + "/" : ""}${name}`;
       },
 
       // AI polish (RC-19)
@@ -557,24 +566,37 @@
         return url;
       },
       // Demo: the client view reads the report straight from this browser.
-      async shareReport(report) {
+      async shareReport(report, files, part) {
         const r = db.reports.find((x) => x.id === report.id);
         if (!r.share_token) { r.share_token = uid(); save(); }
         report.share_token = r.share_token;
-        return `${appUrl()}view.html?demo=${r.share_token}`;
+        return `${appUrl()}view.html?demo=${r.share_token}${part ? "&p=" + part : ""}`;
       },
-      async sendReport({ report, to, message }) {
+      async sendReport({ report, to, message, items_for, extra }) {
         const r = db.reports.find((x) => x.id === report.id);
         const now = new Date().toISOString();
-        db.sends.push({ id: uid(), report_id: r.id, version: r.version, sent_by: me().id, sent_by_name: me().full_name, sent_to: to, message, sent_at: now });
-        Object.assign(r, { status: "sent", sent_at: now, sent_to: to });
+        const label = items_for ? `${to} (${items_for}'s items)` : to;
+        db.sends.push({ id: uid(), report_id: r.id, version: r.version, sent_by: me().id, sent_by_name: me().full_name, sent_to: label, message, sent_at: now });
+        Object.assign(r, { status: "sent", sent_at: now }, extra ? {} : { sent_to: to });
         save();
         return { ok: true, demo: true };
       },
-      demoSharedReport(token) {
+      demoSharedReport(token, part) {
         const r = db.reports.find((x) => x.share_token === token);
-        return r ? clone(r) : null;
+        if (!r) return null;
+        if (!part) return clone(r);
+        const rec = (((r.content || {})._recipients) || []).find((x) => x.id === part);
+        return rec ? window.Report.forRecipient(r, rec) : null;
       },
+      // Demo: the Time Tracker's services, and a pretend time entry
+      async listServices() {
+        return [
+          { id: 1, name: "Horticultural Consulting; Site Inspection " + (me().full_name || ""), for_person: me().full_name, billable: true },
+          { id: 2, name: "Site Visit", for_person: null, billable: true },
+          { id: 3, name: "Labor", for_person: null, billable: true },
+        ];
+      },
+      async saveVisitEntry() { return "demo-" + uid(); },
       // Demo stand-in for AI polish: tidies spacing, capital letters and
       // full stops only. It never touches words, so facts can't change.
       async polish(fields) {

@@ -1,5 +1,7 @@
 // =====================================================================
-// send-report: emails a finished report to the client (RC-26, RC-27)
+// send-report: emails a finished report to the client (RC-26, RC-27), and to anyone
+// else on the report's recipient list: the whole report, or a copy with
+// only the items assigned to them (team members, the landscaper)
 // through Harmony Horticulture's Google Workspace mailbox (Gmail SMTP).
 // Runs on Supabase as an Edge Function.
 //
@@ -38,7 +40,8 @@ Deno.serve(async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const { report_id, to, message, app_url } = await req.json();
+    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra } = await req.json();
+    if (part && !/^[0-9a-z-]{8,40}$/i.test(String(part))) return json({ error: "That recipient's copy wasn't found." }, 400);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return json({ error: "Enter a valid email address." }, 400);
 
     const { data: report, error } = await sb.from("reports").select("*").eq("id", report_id).single();
@@ -48,13 +51,17 @@ Deno.serve(async (req) => {
     let appUrl = Deno.env.get("APP_URL") || String(app_url || "");
     if (!/^https?:\/\//.test(appUrl)) return json({ error: "Missing app address." }, 400);
     if (!appUrl.endsWith("/")) appUrl += "/";
-    const link = `${appUrl}view.html?r=${report.share_token}`;
+    const link = `${appUrl}view.html?r=${report.share_token}${part ? `&p=${part}` : ""}`;
 
     const cons = report.consultant || {};
     const property = report.property || report.client_name;
-    const first = String(report.contact_name || "").trim().split(/\s+/)[0];
+    const first = String((greet ?? report.contact_name) || "").trim().split(/\s+/)[0];
+    // A team member's or contractor's copy: only the items assigned to them
+    const mine = !!(part && items_for);
+    const n = Number(item_count) || 0;
+    const itemsLine = `${n ? `${n} ${n === 1 ? "item" : "items"}` : "The items"} from the ${report.type_name} for ${property} ${n === 1 ? "is" : "are"} assigned to you.`;
     const sig = [cons.name, cons.title, cons.credentials, cons.email, cons.phone].filter((x: string) => x && String(x).trim());
-    const subject = `Property Report · ${property}`;
+    const subject = mine ? `Your items · ${property}` : `Property Report · ${property}`;
 
     const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F2F2F2;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F2F2;padding:24px 12px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#1A1A1A;">
@@ -65,10 +72,10 @@ Deno.serve(async (req) => {
     <p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${esc(report.type_name)}</p>
     <h1 style="margin:0 0 20px;color:#5F351B;font-size:22px;font-weight:300;letter-spacing:1px;text-transform:uppercase;">${esc(property)}</h1>
     <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${first ? `Hi ${esc(first)},` : "Hello,"}</p>
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">Your ${esc(report.type_name)} for ${esc(property)} is ready.</p>
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${mine ? esc(itemsLine) : `${extra ? "The" : "Your"} ${esc(report.type_name)} for ${esc(property)} is ready.`}</p>
     ${message ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;white-space:pre-line;">${esc(message)}</p>` : ""}
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;"><tr><td style="background:#009344;border-radius:8px;">
-      <a href="${esc(link)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">View your report</a>
+      <a href="${esc(link)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">${mine ? "View your items" : "View your report"}</a>
     </td></tr></table>
     <p style="margin:0 0 22px;font-size:13px;color:#595959;line-height:1.5;">The report opens in your browser, where you can download or print it. If you have questions, just reply to this email.</p>
     <p style="margin:0;font-size:14px;line-height:1.5;">${sig.map((l: string, i: number) => (i === 0 ? `<strong>${esc(l)}</strong>` : `<span style="color:#595959;">${esc(l)}</span>`)).join("<br>")}</p>
@@ -76,7 +83,7 @@ Deno.serve(async (req) => {
   <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture</div></td></tr>
 </table></td></tr></table></body></html>`;
 
-    const text = `${first ? `Hi ${first},` : "Hello,"}\n\nYour ${report.type_name} for ${property} is ready.\n\n${message ? message + "\n\n" : ""}View your report: ${link}\n\n${sig.join("\n")}\n\nHarmony Horticulture`;
+    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${report.type_name} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${sig.join("\n")}\n\nHarmony Horticulture`;
 
     const pass = (Deno.env.get("GMAIL_APP_PASSWORD") || "").replace(/\s+/g, "");
     if (!pass) return json({ error: "Email isn't set up yet. Add the GMAIL_APP_PASSWORD secret in Supabase (see docs/SETUP.md)." }, 500);
@@ -96,8 +103,10 @@ Deno.serve(async (req) => {
     }
 
     const now = new Date().toISOString();
-    await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: user.id, sent_to: to, message: message || "" });
-    await sb.from("reports").update({ status: "sent", sent_at: now, sent_to: to }).eq("id", report.id);
+    const label = mine ? `${to} (${String(items_for).slice(0, 80)}'s items)` : to;
+    await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: user.id, sent_to: label, message: message || "" });
+    // sent_to stays the client's address; everyone else is in the send history
+    await sb.from("reports").update(extra ? { status: "sent", sent_at: now } : { status: "sent", sent_at: now, sent_to: to }).eq("id", report.id);
     return json({ ok: true });
   } catch (e) {
     console.error(e);
