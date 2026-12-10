@@ -242,6 +242,75 @@
     return copy;
   }
 
+  // ---------------------------------------------------------------------
+  // One entry page: a report is filled in once (Summary, one list of items,
+  // Follow-up) and shown in any layout (report type) at the end. Such a
+  // report has content._entry; its stored sections are the entry page's.
+  // applyLayout(r, type) gives the same report laid out as that type, so
+  // everything that shows, downloads or sends a report works as before.
+  // ---------------------------------------------------------------------
+  const ENTRY_SECTIONS = [
+    { key: "summary", title: "Summary", kind: "notes", help: "Optional: a few sentences about the visit." },
+    { key: "items", title: "Items", kind: "punchlist", help: "One item for each thing you saw or that needs doing. Tap an item to add a photo, notes, who it's assigned to, a due date, and tick Done when it's finished." },
+    { key: "followup", title: "Follow-up", kind: "notes", help: "Optional: next visit, open questions and anything the client needs to do." },
+  ];
+  const isEntry = (r) => !!(r && r.content && r.content._entry);
+  const joinText = (...parts) => parts.map((x) => String(x || "").trim()).filter(Boolean).join("\n");
+  function applyLayout(r, type) {
+    if (!isEntry(r) || !type) return r;
+    const src = r.content || {};
+    const notes = (r.sections || []).filter((s) => s.kind === "notes");
+    const summary = notes.length ? String((src[notes[0].key] || {}).text || "") : "";
+    const followup = notes.length > 1 ? String((src[notes[notes.length - 1].key] || {}).text || "") : "";
+    const itemSec = (r.sections || []).find((s) => s.kind === "punchlist");
+    const items = itemSec ? ((src[itemSec.key] || {}).items || []).filter(itemHasContent) : [];
+    const copy = JSON.parse(JSON.stringify(r));
+    const content = {};
+    for (const k of Object.keys(copy.content || {})) if (k.startsWith("_")) content[k] = copy.content[k];
+    const sections = [];
+    const noteSecs = (type.sections || []).filter((s) => s.kind === "notes");
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const extra = (it) => ({ assigned: it.assigned || "", due: it.due || "", status: it.status || "open", loc: it.loc, approval: it.approval, carried: it.carried });
+    let holdsItems = false;
+    for (const s of type.sections || []) {
+      const sec = { ...s };
+      if (s.kind === "notes") {
+        const i = noteSecs.indexOf(s);
+        content[s.key] = { text: i === 0 ? summary : i === noteSecs.length - 1 ? followup : "" };
+      } else if (s.kind === "observations") {
+        holdsItems = true;
+        content[s.key] = { items: items.map((it) => ({ id: it.id, photo: clone(it.photo), text: it.text || "", recommendation: it.note || "", tier: it.tier || "", ...extra(it) })) };
+      } else if (s.kind === "photos") {
+        holdsItems = true;
+        content[s.key] = { items: items.map((it) => ({ id: it.id, photo: clone(it.photo), note: joinText(it.text, it.note), tier: it.tier || "", ...extra(it) })) };
+      } else if (s.kind === "punchlist") {
+        holdsItems = true;
+        content[s.key] = { items: clone(items) };
+      } else if (s.kind === "priorities") {
+        // What still needs to happen: items with a priority that aren't done
+        content[s.key] = { items: items.filter((it) => it.tier && (it.status || "open") !== "done" && String(it.text || "").trim()).map((it) => ({ id: it.id + "-p", tier: it.tier, text: it.text })) };
+      } else content[s.key] = clone(src[s.key] || { items: [] });
+      sections.push(sec);
+    }
+    // Nothing is left out when a layout has no place for it
+    if (items.length && !holdsItems) { sections.push({ key: "_items", title: "Observations", kind: "observations" }); content._items = { items: items.map((it) => ({ id: it.id, photo: clone(it.photo), text: it.text || "", recommendation: it.note || "", tier: it.tier || "", ...extra(it) })) }; }
+    if (!noteSecs.length && summary.trim()) { sections.unshift({ key: "_summary", title: "Summary", kind: "notes" }); content._summary = { text: summary }; }
+    if (noteSecs.length < 2 && followup.trim()) { sections.push({ key: "_followup", title: "Follow-up", kind: "notes" }); content._followup = { text: followup }; }
+    copy.type_id = type.id || copy.type_id;
+    copy.type_name = type.name || copy.type_name;
+    copy.sections = sections;
+    copy.content = content;
+    return copy;
+  }
+  // "Due 12/15/26 · Complete" under an observation or photo
+  function itemStatusLine(it) {
+    const out = [];
+    if (it.due && (it.status || "open") !== "done") out.push(`Due ${dueLabel(it)}`);
+    if (it.status === "done") out.push("Complete");
+    else if (it.status === "progress") out.push("In progress");
+    return out.join(" · ");
+  }
+
   // photoUrl(photo) returns a URL string for a photo object
   function reportHtml(r, photoUrl) {
     const content = r.content || {};
@@ -277,6 +346,7 @@
             body += `<div class="rp-rich">${richHtml(text)}</div>`;
           }
           if (String(it.assigned || "").trim()) body += `<p class="rp-assigned"><span class="rp-label">Assigned to:</span> ${esc(it.assigned)}</p>`;
+          if (itemStatusLine(it)) body += `<p class="rp-assigned rp-itemstatus ${it.status === "done" ? "is-done" : ""}">${esc(itemStatusLine(it))}</p>`;
           body += `</div></div>`;
         }
       }
@@ -328,5 +398,5 @@
       </article>`;
   }
 
-  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
+  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent };
 })();

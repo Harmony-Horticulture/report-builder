@@ -202,7 +202,7 @@
       async listReports() {
         return fetchAll(() =>
           sb.from("reports")
-            .select("id,user_id,type_name,client_name,property,community,report_date,status,version,consultant,updated_at,sent_at,sent_to")
+            .select("id,user_id,type_name,sections,client_name,property,community,report_date,status,version,consultant,updated_at,sent_at,sent_to")
             .order("updated_at", { ascending: false })
         );
       },
@@ -272,8 +272,8 @@
         return `${appUrl()}view.html?r=${token}${part ? "&p=" + part : ""}`;
       },
       // extra: a recipient besides the client. part: their own copy (only their items)
-      async sendReport({ report, to, message, greet, part, items_for, item_count, extra }) {
-        return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, app_url: appUrl() });
+      async sendReport({ report, to, message, greet, part, items_for, item_count, extra, type_name }) {
+        return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, type_name: type_name || undefined, app_url: appUrl() });
       },
       // The access code texted from the Twilio number. Fails with
       // "sms_not_set_up" until Twilio is connected.
@@ -624,9 +624,14 @@
       demoSharedReport(token, part) {
         const r = db.reports.find((x) => x.share_token === token);
         if (!r) return null;
-        if (!part) return clone(r);
+        const R = window.Report;
+        // One entry page: lay it out as the report type chosen for the client, or for this person
+        const laid = (layoutId) => R.applyLayout(r, db.types.find((t) => t.id === (layoutId || r.type_id)) || db.types.find((t) => t.name === r.type_name));
+        if (!part) return clone(laid());
         const rec = (((r.content || {})._recipients) || []).find((x) => x.id === part);
-        return rec ? window.Report.forRecipient(r, rec) : null;
+        if (!rec) return null;
+        const base = laid(rec.layout);
+        return rec.gets === "mine" ? R.forRecipient(base, rec) : clone(base);
       },
       // Demo: the Time Tracker's services, and a pretend time entry
       async listServices() {
