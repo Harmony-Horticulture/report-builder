@@ -304,6 +304,7 @@ td.num, th.num { text-align: right; }
 .rec-row .rec-del { margin-top: 26px; }
 @media (max-width: 700px) { .rec-row { grid-template-columns: 1fr auto; } .rec-row .field { grid-column: 1; } .rec-row .rec-del { grid-column: 2; grid-row: 1; } }
 .assign-field input { max-width: 420px; }
+.prio-field select { max-width: 420px; }
 
 /* Review: whose copy is showing; send to several people */
 .view-as { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }

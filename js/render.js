@@ -87,6 +87,8 @@
   ];
   const statusLabel = (k) => (STATUSES.find((x) => x.key === k) || STATUSES[0]).label;
   const tierShort = (k) => { const t = TIERS.find((x) => x.key === k); return t ? t.label : ""; };
+  // "Priority 1 (Immediate)" for a photo or observation
+  const tierFull = (k) => { const t = TIERS.find((x) => x.key === k); return t ? `${t.label} (${t.sub})` : ""; };
   function shortDate(iso) {
     if (!iso) return "";
     const [y, m, d] = iso.split("-").map(Number);
@@ -261,6 +263,7 @@
           body += `<div class="rp-obs ${url ? "" : "no-photo"}">`;
           if (url) body += `<div class="rp-photo"><img src="${esc(url)}" alt=""></div>`;
           body += `<div class="rp-obs-text">`;
+          if (tierFull(it.tier)) body += `<p class="rp-prio rp-prio-${esc(it.tier)}">${esc(tierFull(it.tier))}</p>`;
           if (sec.kind === "observations") {
             if (String(it.text || "").trim()) body += `<p class="rp-label">Observation:</p><div class="rp-rich">${richHtml(it.text)}</div>`;
             if (String(it.recommendation || "").trim()) body += `<p class="rp-label">Recommendation:</p><div class="rp-rich">${richHtml(it.recommendation)}</div>`;
@@ -319,5 +322,5 @@
       </article>`;
   }
 
-  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, shortDate, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
+  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
 })();
