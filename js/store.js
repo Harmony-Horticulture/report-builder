@@ -283,8 +283,17 @@
         await check(await sb.from("reports").update({ status: "sent", sent_at: now }).eq("id", report.id).select("id"));
         report.status = "sent"; report.sent_at = now;
       },
-      sharedFileUrl(token, name, part) {
-        return `${cfg.SUPABASE_URL}/storage/v1/object/public/shared-reports/${token}/${part ? part + "/" : ""}${name}`;
+      functionUrl(name) { return `${cfg.SUPABASE_URL}/functions/v1/${name}`; },
+      anonKey() { return cfg.SUPABASE_ANON_KEY; },
+      // When each report link was opened (and wrong access codes)
+      async listViews(reportId) {
+        try { return check(await sb.from("report_views").select("*").eq("report_id", reportId).order("opened_at", { ascending: false }).limit(50)); }
+        catch (e) { return []; }
+      },
+      // Turn off every link to this report: a new send makes new links
+      async turnOffLinks(report) {
+        await check(await sb.from("reports").update({ share_token: null }).eq("id", report.id).select("id"));
+        report.share_token = null;
       },
 
       // AI polish (RC-19)
@@ -595,6 +604,11 @@
         db.sends.push({ id: uid(), report_id: r.id, version: r.version, sent_by: me().id, sent_by_name: me().full_name, sent_to: `Text ${to}${items_for ? ` (${items_for}'s items)` : ""}`, message, sent_at: now });
         Object.assign(r, { status: "sent", sent_at: now });
         save();
+      },
+      async listViews() { return []; },
+      async turnOffLinks(report) {
+        const r = db.reports.find((x) => x.id === report.id);
+        r.share_token = null; report.share_token = null; save();
       },
       demoSharedReport(token, part) {
         const r = db.reports.find((x) => x.share_token === token);

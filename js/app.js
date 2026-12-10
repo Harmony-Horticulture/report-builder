@@ -1097,6 +1097,8 @@
     const prevRecs = prev && prev.content && prev.content._recipients;
     if (prevRecs && prevRecs.length && !(r.content._recipients || []).length) r.content._recipients = prevRecs.map((x) => ({ ...x, id: recId() }));
     if (prev && prev.content && prev.content._contact_phone && !r.content._contact_phone) r.content._contact_phone = prev.content._contact_phone;
+    // A client who needs an access code keeps the same one on every report
+    if (prev && prev.content && prev.content._access_code && !r.content._access_code) r.content._access_code = prev.content._access_code;
     scheduleSave(); await redraw();
   }
 
@@ -1252,6 +1254,8 @@
     const urls = {};
     for (const s of r.sections) for (const it of ((r.content[s.key] || {}).items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
     const sends = await S.listSends(r.id);
+    const views = r.status === "sent" || r.share_token ? await S.listViews(r.id) : [];
+    const partName = (p) => (p ? ((recipientsOf(r).find((x) => x.id === p) || {}).name || "a team copy") + "'s copy" : "the whole report");
     const polished = r.content._polish && Object.keys(r.content._polish).length;
     const sent = r.status === "sent";
     // See (and download) the copy a team member or the landscaper gets
@@ -1277,6 +1281,11 @@
       </select><span class="small muted">Word and PDF download what's showing.</span></div>` : ""}
       ${sent ? `<div class="notice">Sent ${esc(new Date(r.sent_at).toLocaleString())} to ${esc(r.sent_to || "")}. Sent reports are locked so we keep exactly what the client received. Editing makes a new version.</div>` : ""}
       <div class="preview-wrap">${R.reportHtml(shown, (p) => urls[p.id] || "")}</div>
+      ${r.share_token || views.length || sent ? `<div class="card" style="margin-top:20px"><h2>Report links</h2>
+        <p class="small">${r.share_token ? `Links are on${r.content._access_code ? ` and need access code <b class="code-num">${esc(r.content._access_code)}</b>` : ""}.` : "Links are off. Sending again makes new links."}
+        ${r.share_token ? `<button type="button" class="ghost small" id="linksOff">Turn off links</button>` : ""}</p>
+        ${views.length ? `<p class="small" style="font-weight:600;margin:10px 0 4px">Opened</p>${views.map((v) => `<div class="small" style="padding:5px 0;border-top:1px solid var(--line)">${v.ok ? "Opened" : "<span style=\"color:#A3123A\">Wrong access code</span>"} · ${esc(partName(v.part))} · ${esc(new Date(v.opened_at).toLocaleString())}</div>`).join("")}` : `<p class="small muted">Not opened yet.</p>`}
+      </div>` : ""}
       ${sends.length ? `<div class="card" style="margin-top:20px"><h2>Send history</h2>${sends.map((s) => `<div class="small" style="padding:6px 0;border-top:1px solid var(--line)">Version ${s.version} sent to <b>${esc(s.sent_to)}</b> on ${esc(new Date(s.sent_at).toLocaleString())}${s.sent_by_name ? ` by ${esc(s.sent_by_name)}` : ""}</div>`).join("")}</div>` : ""}`;
 
     $("#editBtn").onclick = async () => {
@@ -1293,6 +1302,10 @@
     if (va) va.onchange = () => { state.viewAs = va.value; renderReview(r.id); };
     if ($("#sendBtn")) $("#sendBtn").onclick = () => openSend(r);
     if ($("#resendBtn")) $("#resendBtn").onclick = () => openSend(r);
+    if ($("#linksOff")) $("#linksOff").onclick = async () => {
+      if (!(await confirmBox("Turn off links?", "Everyone's links to this report stop working right away, including copies sent to team members. Use Send again to send new links.", "Turn off links"))) return;
+      try { await S.turnOffLinks(r); toast("Links turned off."); renderReview(r.id); } catch (e) { fail(e); }
+    };
     if ($("#polishBtn")) $("#polishBtn").onclick = () => runPolish(r);
     if ($("#unpolishBtn")) $("#unpolishBtn").onclick = () => undoPolish(r);
   }
@@ -1387,7 +1400,9 @@
       ? `here ${d.n === 1 ? "is the item" : `are the ${d.n || ""} items`.replace("  ", " ")} assigned to you from the ${r.type_name} for ${property}`
       : `here is ${d.extra ? "the" : "your"} ${r.type_name} for ${property}`;
     const from = (r.consultant && r.consultant.name) || "";
-    return `Hi${first ? " " + first : ""}, ${what}:\n${d.link}${message ? "\n\n" + message : ""}\n\n${from ? from + ", " : ""}Harmony Horticulture`;
+    const lock = r.content._access_code ? "\nIt's private: you'll need the 6-digit access code we've given you." : "";
+    const priv = new URL("privacy.html", d.link).href;
+    return `Hi${first ? " " + first : ""}, ${what}:\n${d.link}${lock}${message ? "\n\n" + message : ""}\n\n${from ? from + ", " : ""}Harmony Horticulture\nHow we keep it private: ${priv}`;
   }
   // "?&body=" works in Messages on both iPhone and Android
   const smsHref = (phone, body) => `sms:${phoneDigits(phone)}?&body=${encodeURIComponent(body)}`;
@@ -1395,10 +1410,12 @@
     const emailed = done.filter((d) => d.email);
     const { m: m2, close: c2 } = modal(`<h2>Report ready</h2>
       ${emailed.length ? `<p>${S.mode === "demo" ? "In demo mode nothing is emailed." : `Emailed to ${esc(emailed.map((d) => d.name || d.email).join(", "))}.`}</p>` : ""}
+      ${r.content._access_code ? `<div class="notice code-notice">🔒 Access code: <b class="code-num">${esc(r.content._access_code)}</b><br><span class="small">Give it to each person once, separately from the link (call them, or use <b>Text code</b> as a separate message). Their phone remembers it after the first time.</span></div>` : ""}
       ${done.some((d) => d.phone) ? `<p><b>To text it:</b> tap <b>Text</b> next to each person. Messages opens with their link typed in; tap send there.</p>` : ""}
       <ul class="sent-list">${done.map((d, i) => `<li><b>${esc(d.name || d.email || d.phone)}</b>: ${esc(d.what)}${d.email ? ` · emailed` : ""}
         <div class="btn-row sent-acts">
           ${d.phone ? `<a class="btn" data-sms="${i}" href="${esc(smsHref(d.phone, smsBody(r, d, message)))}">Text ${esc(String(d.name || "").split(" ")[0] || "them")}</a>` : ""}
+          ${d.phone && r.content._access_code ? `<a class="btn secondary" href="${esc(smsHref(d.phone, `Your Harmony Horticulture report access code: ${r.content._access_code}`))}">Text code</a>` : ""}
           ${navigator.share ? `<button type="button" class="secondary small" data-shr="${i}">Share link</button>` : ""}
           <button type="button" class="secondary small" data-copy="${i}">Copy link</button>
           <a class="small" href="${esc(d.link)}" target="_blank" rel="noopener">open what they see</a>
@@ -1439,6 +1456,10 @@
             <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}<br>
             <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
         }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
+      <div class="code-box">
+        <label class="check"><input type="checkbox" id="sCodeOn" ${r.content._access_code ? "checked" : ""}> <span><b>Require an access code to open it</b><br><span class="small muted">For clients with privacy or NDA concerns. Everyone on this report uses the same 6-digit code, and it stays the same on this client's future reports.</span></span></label>
+        <div id="sCodeRow" class="code-row ${r.content._access_code ? "" : "hidden"}"><span class="small">Code:</span> <b id="sCode" class="code-num">${esc(r.content._access_code || "")}</b> <button type="button" class="ghost small" id="sCodeNew">New code</button></div>
+      </div>
       <p class="hint">Anyone with an email gets it by email. Anyone with a mobile number gets a <b>Text</b> button on the next screen: it opens Messages on your phone with their link typed in, so you just tap send.</p>
       ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message (goes to everyone)" })}
       <p class="small" style="font-weight:600;margin-bottom:4px">What the client gets</p>
@@ -1446,6 +1467,14 @@
       <p class="hint">Replies go to ${esc(r.consultant.email || "you")}.${S.mode === "demo" ? " Demo mode: nothing is emailed; you'll get the links to try." : ""}</p>
       <div id="sErr" class="error-text"></div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="secondary" data-cancel>Cancel</button><button data-send>Send Report</button></div>`);
+    const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+    let code = r.content._access_code || "";
+    $("#sCodeOn", m).onchange = (e) => {
+      if (e.target.checked && !code) code = newCode();
+      $("#sCode", m).textContent = code;
+      $("#sCodeRow", m).classList.toggle("hidden", !e.target.checked);
+    };
+    $("#sCodeNew", m).onclick = () => { code = newCode(); $("#sCode", m).textContent = code; };
     const msg = $("textarea", m);
     const upd = () => { $("#sPrev", m).textContent = emailText({ ...r, contact_name: $("#sName", m).value }, msg.value.trim()); };
     msg.oninput = upd; $("#sName", m).oninput = upd; upd();
@@ -1465,6 +1494,7 @@
       const message = msg.value.trim();
       const done = [];
       try {
+        if ($("#sCodeOn", m).checked && code) r.content._access_code = code; else delete r.content._access_code;
         if (clientOn) { r.contact_email = to; r.contact_name = $("#sName", m).value.trim(); if (cPhone) r.content._contact_phone = cPhone; else delete r.content._contact_phone; }
         await S.saveReport(r);
         const photos = await X.loadPhotos(r, S.photoUrl);
@@ -1472,7 +1502,7 @@
         const share = async (rep, part) => {
           const pdf = await X.buildPdf(rep, photos);
           const snap = JSON.parse(JSON.stringify(rep));
-          delete snap.content._polish; delete snap.content._recipients; delete snap.content._contact_phone;
+          delete snap.content._polish; delete snap.content._recipients; delete snap.content._contact_phone; delete snap.content._access_code;
           if (snap.content._visit) { delete snap.content._visit.entry_id; delete snap.content._visit.entry_hours; }
           for (const s of snap.sections) if (s.kind === "punchlist" && snap.content[s.key]) {
             const map = await X.mapImage(snap.content[s.key].items);

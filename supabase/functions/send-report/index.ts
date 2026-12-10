@@ -61,6 +61,9 @@ Deno.serve(async (req) => {
     const n = Number(item_count) || 0;
     const itemsLine = `${n ? `${n} ${n === 1 ? "item" : "items"}` : "The items"} from the ${report.type_name} for ${property} ${n === 1 ? "is" : "are"} assigned to you.`;
     const sig = [cons.name, cons.title, cons.credentials, cons.email, cons.phone].filter((x: string) => x && String(x).trim());
+    const locked = !!(report.content && report.content._access_code);
+    const privacyUrl = `${appUrl}privacy.html`;
+    const lockLine = "This report is private. To open it, you'll need the 6-digit access code we've shared with you separately.";
     const subject = mine ? `Your items · ${property}` : `Property Report · ${property}`;
 
     const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F2F2F2;">
@@ -77,13 +80,14 @@ Deno.serve(async (req) => {
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;"><tr><td style="background:#009344;border-radius:8px;">
       <a href="${esc(link)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">${mine ? "View your items" : "View your report"}</a>
     </td></tr></table>
+    ${locked ? `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;padding:10px 14px;background:#EEF7E6;border-left:4px solid #8AC641;border-radius:6px;">&#128274; ${esc(lockLine)}</p>` : ""}
     <p style="margin:0 0 22px;font-size:13px;color:#595959;line-height:1.5;">The report opens in your browser, where you can download or print it. If you have questions, just reply to this email.</p>
     <p style="margin:0;font-size:14px;line-height:1.5;">${sig.map((l: string, i: number) => (i === 0 ? `<strong>${esc(l)}</strong>` : `<span style="color:#595959;">${esc(l)}</span>`)).join("<br>")}</p>
   </td></tr>
-  <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture</div></td></tr>
+  <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture &middot; This report is private to you. <a href="${esc(privacyUrl)}" style="color:#009344;">How we keep your reports private</a></div></td></tr>
 </table></td></tr></table></body></html>`;
 
-    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${report.type_name} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${sig.join("\n")}\n\nHarmony Horticulture`;
+    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${report.type_name} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
 
     const pass = (Deno.env.get("GMAIL_APP_PASSWORD") || "").replace(/\s+/g, "");
     if (!pass) return json({ error: "Email isn't set up yet. Add the GMAIL_APP_PASSWORD secret in Supabase (see docs/SETUP.md)." }, 500);

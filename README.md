@@ -68,13 +68,15 @@ The **SOPs** page (`sops.html`, in the menu for everyone, and in the Time Tracke
 
 - Plain HTML, CSS and JavaScript with no build step. GitHub Pages serves the files as they are.
 - [Supabase](https://supabase.com) for sign-in, the database and photo storage. Security rules in the database make sure consultants only see their own reports and admins see everyone's.
-- Two small Supabase Edge Functions: `send-report` emails clients from the Google Workspace mailbox (Gmail SMTP), and `polish-report` calls Claude for AI polish.
+- Supabase Edge Functions: `send-report` emails clients from the Google Workspace mailbox (Gmail SMTP), `polish-report` calls Claude for AI polish, and `open-report` checks a client's link (and access code, if the client has one) before handing out a one-hour pass to the locked report files.
+- Private report links: shared copies live in the private `shared-reports` bucket (`supabase/11_report_access.sql`). An optional 6-digit access code per client is set on the Send screen. **Turn off links** on a report stops every link for it, and the report shows when each link was opened. `privacy.html` explains this to clients and is linked from every report, email and text.
 - Word files are made with [docx](https://github.com/dolanmiu/docx) and PDFs with [jsPDF](https://github.com/parallax/jsPDF), both saved in `vendor/`. Montserrat is saved in `fonts/` so PDFs use the brand font.
 
 | File | What's in it |
 |---|---|
 | `index.html` | The app |
 | `view.html` | The page clients open from their email |
+| `privacy.html` | "How we keep your reports private", linked from every report, email and text |
 | `css/app.css`, `css/report.css` | Brand colors, fonts and layout; the report's look |
 | `js/config.js` | Your Supabase address and key (the only file you need to edit) |
 | `js/app.js` | The screens |
