@@ -90,3 +90,5 @@
 .rp-prio-p2 { background: #5F351B; }
 .rp-prio-p3, .rp-prio-p4, .rp-prio-p5 { background: #009344; }
 .rp-prio-future { background: #8AC641; color: #2b1a0d; }
+.rp-itemstatus { color: #5F351B; font-weight: 600; }
+.rp-itemstatus.is-done { color: #009344; }
