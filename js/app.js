@@ -1454,7 +1454,7 @@
         <div class="small muted sent-to">${esc([d.email, d.phone ? `mobile ${d.phone}` : ""].filter(Boolean).join(" · "))}</div>
         <div class="btn-row sent-acts">
           ${d.phone ? `<a class="btn" data-sms="${i}" href="${esc(smsHref(d.phone, smsBody(r, d, message)))}">Text ${esc(String(d.name || "").split(" ")[0] || "them")}</a>` : ""}
-          ${d.phone && r.content._access_code ? `<a class="btn secondary" href="${esc(smsHref(d.phone, `Your Harmony Horticulture report access code: ${r.content._access_code}`))}">Text code</a>` : ""}
+          ${d.phone && r.content._access_code ? `<a class="btn secondary" data-tcode="${i}" href="${esc(smsHref(d.phone, `Your Harmony Horticulture report access code: ${r.content._access_code}`))}">Text code</a>` : ""}
           ${d.email && r.content._access_code ? `<button type="button" class="secondary" data-ecode="${i}">Email code</button>` : ""}
           ${navigator.share ? `<button type="button" class="secondary small" data-shr="${i}">Share link</button>` : ""}
           <button type="button" class="secondary small" data-copy="${i}">Copy link</button>
@@ -1469,6 +1469,21 @@
       S.logText({ report: r, to: d.phone, message, items_for: d.mine ? d.name : "", extra: d.extra }).catch(() => {});
       a.textContent = "Texted ✓ (tap to open again)";
     }));
+    // With Twilio connected, the code texts itself; otherwise Text code stays a tap
+    if (r.content._access_code && S.mode === "live") (async () => {
+      for (const a of $$("[data-tcode]", m2)) {
+        const d = done[+a.dataset.tcode];
+        try {
+          await S.textCode({ report: r, phone: d.phone });
+          const tag = document.createElement("span");
+          tag.className = "small code-sent"; tag.textContent = "✓ Code texted automatically";
+          a.replaceWith(tag);
+        } catch (e) {
+          if (/sms_not_set_up/.test(e.message)) return; // not connected yet: keep the buttons
+          toast(e.message, true);
+        }
+      }
+    })();
     $$("[data-ecode]", m2).forEach((b) => (b.onclick = async () => {
       const d = done[+b.dataset.ecode];
       b.disabled = true; b.textContent = "Sending…";
