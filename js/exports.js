@@ -47,6 +47,27 @@
     return { w: w * s, h: h * s };
   }
 
+  // Photos go into the Word file, PDF and shared copy at a size that still
+  // prints sharp at report size (about 1200 px on the long side) but keeps
+  // the files small enough to text and email (a 25-photo report is ~5 MB, not ~28 MB)
+  const PHOTO_MAX = 1200, PHOTO_Q = 0.72;
+  async function shrink(dataUrl, size) {
+    const long = Math.max(size.w || 0, size.h || 0);
+    if (long && long <= PHOTO_MAX && dataUrl.length < 400000) return { dataUrl, ...size };
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl; });
+      const s = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const g = c.getContext("2d");
+      g.fillStyle = "#FFFFFF"; g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      const out = c.toDataURL("image/jpeg", PHOTO_Q);
+      return out.length < dataUrl.length ? { dataUrl: out, w, h } : { dataUrl, ...size };
+    } catch (e) { return { dataUrl, ...size }; }
+  }
+
   // Collect every photo in the report as a data URL with its size
   async function loadPhotos(report, photoUrl) {
     const map = new Map();
@@ -62,7 +83,7 @@
           dataUrl = await fetchAsDataUrl(url);
         }
         const size = it.photo.w && it.photo.h ? { w: it.photo.w, h: it.photo.h } : await imageSize(dataUrl);
-        map.set(it.photo.id, { dataUrl, ...size });
+        map.set(it.photo.id, await shrink(dataUrl, size));
       }
     }
     return map;
@@ -633,7 +654,41 @@
     return doc.output("blob");
   }
 
+  // On a phone, a downloaded file opens at a temporary "blob:" address that
+  // only works on that phone, so sharing it sends a broken link. There we
+  // offer the phone's share sheet with the file itself instead.
+  function canShareFile(blob, name) {
+    try {
+      if (!navigator.canShare || !window.matchMedia("(pointer: coarse)").matches) return null;
+      const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+      return navigator.canShare({ files: [file] }) ? file : null;
+    } catch (e) { return null; }
+  }
+  function shareSheet(blob, name, file) {
+    const mb = blob.size / 1048576;
+    const wrap = document.createElement("div");
+    wrap.setAttribute("role", "dialog");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;font-family:Montserrat,Arial,sans-serif";
+    wrap.innerHTML = `<div style="background:#fff;width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))">
+        <p style="margin:0 0 4px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">Ready</p>
+        <p style="margin:0 0 16px;color:#1A1A1A;font-size:15px;line-height:1.4;word-break:break-word"><b>${R.esc(name)}</b><br><span style="color:#595959">${mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(blob.size / 1024)) + " KB"}</span></p>
+        <button type="button" data-a="share" style="display:block;width:100%;min-height:52px;margin:0 0 10px;border:0;border-radius:10px;background:#009344;color:#fff;font:600 16px Montserrat,Arial,sans-serif">Share or text the file</button>
+        <button type="button" data-a="open" style="display:block;width:100%;min-height:52px;margin:0 0 10px;border:1px solid #009344;border-radius:10px;background:#fff;color:#009344;font:600 16px Montserrat,Arial,sans-serif">Open it</button>
+        <button type="button" data-a="close" style="display:block;width:100%;min-height:44px;border:0;background:none;color:#595959;font:500 15px Montserrat,Arial,sans-serif">Close</button>
+      </div>`;
+    const close = () => wrap.remove();
+    wrap.onclick = (e) => { if (e.target === wrap) close(); };
+    wrap.querySelector('[data-a="share"]').onclick = () => navigator.share({ files: [file], title: name }).then(close, () => {});
+    wrap.querySelector('[data-a="open"]').onclick = () => { close(); saveFile(blob, name); };
+    wrap.querySelector('[data-a="close"]').onclick = close;
+    document.body.appendChild(wrap);
+  }
   function download(blob, name) {
+    const file = canShareFile(blob, name);
+    if (file) return shareSheet(blob, name, file);
+    saveFile(blob, name);
+  }
+  function saveFile(blob, name) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;
