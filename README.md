@@ -44,6 +44,22 @@ This app is separate from the Time Tracker (its own code and its own web address
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).
 
+## Harmony Leads (the pipeline board)
+
+**Harmony Leads** (`leads-app/`, admins only) is a small app of its own for Krista and Kasey to work leads from, on a computer or as an app on their phones. It uses the same login and the same leads as the Leads page, so nothing is entered twice.
+
+- **Board:** New, Called, Site visit booked, Quoted, Won and Lost. Drag a card to another column on a computer; on a phone, open the lead and tap a column under **Move to** (the column names at the top jump across). The Leads page's finer stages are grouped: New holds New and Intake received, Called holds Contacted and Waiting on intake form.
+- **Today:** overdue next steps first, then anything due today, with a count of open leads that have no due date.
+- **Next step and due date** on every lead, with Today, Tomorrow, In 3 days and Next week buttons. **Done, clear it** records the finished step in the history.
+- **Call log:** one tap for the outcome (Left voicemail, No answer, Spoke: booking a site visit and so on) plus an optional note. The first call moves a New lead to Called, and the next step is filled in from the outcome. Each card shows the last call, so no one calls the same person twice.
+- **Won:** adds the lead to the client list that the Time Tracker and reports share (or links it to a client with the same name), then shows the details to **Copy for QuickBooks** and keeps "Add to QuickBooks as a customer" on Today until **It's in QuickBooks** is ticked.
+- **Lost** asks why (Went with someone else, Too expensive and so on).
+- **+ Add a lead** for calls, texts and referrals. Slack gets the same message as from the Leads page. Leads from the website, the intake form and the hourly check appear on their own.
+- **Full details** opens the lead on the Leads page for the intake answers, photos and every field.
+- **On a phone:** open the app's address, then Share > Add to Home Screen (iPhone) or Install (Android). It opens full screen as **Leads**.
+
+**Setting it up:** run `supabase/12_leads_pipeline.sql` once in Supabase > SQL Editor. The app is at `https://harmony-horticulture.github.io/report-builder/leads-app/`. Try it without signing in: `leads-app/?demo`.
+
 ## Statement check
 
 The **Statement check** page (`statements.html`, admins only, in the admin menus) checks a vendor's statement against QuickBooks before you pay. Add the statement (the PDF the vendor sends, or Excel/CSV) and a QuickBooks export for that vendor (Vendor Balance Detail or the vendor's transaction list work best; Transaction List by Vendor, Unpaid Bills and A/P Aging Detail work too). It lists every invoice that's missing from QuickBooks, entered twice, a different amount, entered under a different number, or paid on one side but still open on the other; QuickBooks bills the vendor doesn't list; statement payments not in QuickBooks; and bill payments QuickBooks hasn't applied to a bill. **Check or fix the lines it read** shows what was read from the PDF so anything misread can be corrected. **Download Excel** gives a branded workbook (Summary, To check, Payments, Every invoice). Nothing is saved, and QuickBooks isn't changed. Matching logic: `js/statement-match.js`. Try it without signing in: `statements.html?demo`.
@@ -94,6 +110,8 @@ The **SOPs** page (`sops.html`, in the menu for everyone, and in the Time Tracke
 | `integrations/sop-drive.gs` | The small Google script that saves SOPs into the Drive SOP folder |
 | `supabase/02_leads.sql` | Lead tables and security rules |
 | `integrations/google-form-intake.gs` | Sends each intake form answer to the Leads page |
+| `leads-app/` | Harmony Leads, the pipeline board (its own phone app: `index.html`, `app.js`, `app.css`, `manifest.webmanifest`, `sw.js`) |
+| `supabase/12_leads_pipeline.sql` | Next step due dates, the call log and Won adding the client |
 
 ## Still open
 

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5F351B">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Harmony Leads">
+  <title>Harmony Leads</title>
+  <link rel="icon" type="image/png" href="../assets/favicon-light.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css?v=20261210j">
+  <link rel="stylesheet" href="app.css?v=20261210a">
+</head>
+<body class="hl">
+  <!-- Sign in -->
+  <div id="authView" class="auth-wrap hidden">
+    <div class="auth-card">
+      <img class="logo" src="../assets/logo.png" alt="Harmony Horticulture">
+      <p class="eyebrow">Harmony Leads</p>
+      <div id="authContent"></div>
+    </div>
+  </div>
+
+  <!-- App -->
+  <div id="appView" class="hl-app hidden">
+    <header class="hl-top">
+      <img class="hl-mark" src="../assets/mark-reversed.png" alt="Harmony Horticulture">
+      <div class="hl-title">Leads</div>
+      <div class="hl-top-actions">
+        <button id="addBtn" type="button" class="hl-add">+ Add a lead</button>
+        <button id="menuBtn" type="button" class="hl-menu-btn" aria-haspopup="menu" aria-label="Menu">☰</button>
+      </div>
+      <div id="menu" class="hl-menu hidden" role="menu">
+        <div id="whoName" class="hl-who"></div>
+        <a id="fullLeadsLink" href="../leads.html">Leads list (full details) ↗</a>
+        <a id="dashLink" href="../dashboard.html">Dashboard ↗</a>
+        <a id="ttLink" href="#">Time tracker ↗</a>
+        <a id="installLink" href="#" class="hidden">Put Harmony Leads on this phone</a>
+        <button id="signOutBtn" type="button">Sign out</button>
+      </div>
+    </header>
+    <div id="demoBanner" class="demo-banner hidden">Demo mode: sample leads saved in this browser only, and nothing goes to Slack.</div>
+    <main id="view" class="hl-main"></main>
+  </div>
+
+  <div id="loading" class="auth-wrap"><p class="muted">Loading…</p></div>
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="../vendor/supabase.min.js?v=20261121a"></script>
+  <script src="../js/config.js?v=20261121a"></script>
+  <script src="app.js?v=20261210a"></script>
+</body>
+</html>

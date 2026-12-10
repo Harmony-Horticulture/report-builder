@@ -288,6 +288,7 @@
     $("#sideNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a>
       <button type="button" class="active" data-home>Leads</button>
       <button type="button" data-add>+ Add a lead</button>
+      <a class="nav-link" href="leads-app/${q}">Pipeline board (Harmony Leads)</a>
       <a class="nav-link" href="statements.html${q}">Statement check</a>
       <a class="nav-link" href="flowers.html${q}">Flower planner</a>
       <div class="nav-label">Apps</div>
