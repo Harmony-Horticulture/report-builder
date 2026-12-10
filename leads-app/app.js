@@ -61,6 +61,20 @@
   const EST_STEP = "Send the report and the QuickBooks estimate";
   const FOLLOW_STEP = "Follow up on the estimate";
   const INVOICE_STEP = "Turn the estimate into an invoice in QuickBooks";
+  // QuickBooks and payment ticks. "In QuickBooks" is leads.in_quickbooks;
+  // the rest live in leads.details.money, set by hand here or by the
+  // weekday morning check that reads QuickBooks and the accounting inbox.
+  const MONEY = [
+    ["qb", "In QB"], ["est_sent", "Estimate sent"], ["est_approved", "Approved"], ["inv_sent", "Invoice sent"], ["paid", "Paid"],
+  ];
+  const PAID_VIA = ["QuickBooks", "Zelle", "Check", "Other"];
+  const money = (l) => ({ ...((l.details && l.details.money) || {}), qb: !!l.in_quickbooks });
+  const showMoney = (l) => ["scheduled", "proposal_sent", "won"].includes(l.stage) || MONEY.some(([k]) => k !== "qb" && money(l)[k]);
+  const moneyRow = (l) => {
+    const m = money(l);
+    return `<div class="hl-money">${MONEY.map(([k, lab]) => `<span class="hl-m ${m[k] ? "on" : ""}" title="${esc(lab)}${m[k] ? ": yes" : ": not yet"}">${m[k] ? "✓ " : ""}${esc(k === "paid" && m.paid && m.paid_via ? `Paid (${m.paid_via})` : lab)}</span>`).join("")}</div>`;
+  };
+
   // Older leads: came in more than 6 months ago and nothing is scheduled.
   // They leave the board (nothing is deleted) and live under Older leads.
   // Giving one a next step with a date brings it back.
@@ -432,6 +446,7 @@
       ${l.stage === "lost" && l.closed_reason ? `<div class="hl-card-sub">${esc(l.closed_reason)}</div>` : ""}
       ${l.stage === "won" ? `<div class="hl-card-sub">${l.client_id ? "✓ On the client list" : "Not on the client list yet"}${invTodo ? ` · <strong class="hl-pink">Invoice to make</strong>` : ""}</div>` : ""}
       ${l.stage === "proposal_sent" && !l.in_quickbooks ? `<div class="hl-card-sub"><strong class="hl-pink">Not in QuickBooks yet</strong></div>` : ""}
+      ${showMoney(l) ? moneyRow(l) : ""}
       <div class="hl-card-foot">
         <span>${last ? `📞 ${esc((OUTCOME[last.call_outcome] || {}).label || "Called")} · ${esc(ago(last.created_at))}` : OPEN(l) ? "Not called yet" : ""}</span>
         ${l.phone && OPEN(l) ? `<a class="hl-call" href="tel:${esc(l.phone.replace(/[^\d+]/g, ""))}" aria-label="Call ${esc(name(l))}">Call</a>` : ""}
@@ -706,6 +721,13 @@
       </div>` : ""}
 
       <div class="hl-block">
+        <h3>QuickBooks and payment</h3>
+        <div class="hl-money-edit">${MONEY.map(([k, lab]) => `<label class="check"><input type="checkbox" data-money="${k}" ${money(l)[k] ? "checked" : ""}> ${esc(lab === "In QB" ? "In QuickBooks" : lab)}</label>`).join("")}
+          <select id="paidVia" aria-label="Paid by" ${money(l).paid ? "" : "disabled"}><option value="">Paid by…</option>${PAID_VIA.map((v) => `<option ${money(l).paid_via === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        ${money(l).checked_at ? `<div class="hint">Last checked against QuickBooks and email ${esc(niceDate(money(l).checked_at))}${money(l).note ? `: ${esc(money(l).note)}` : ""}</div>` : ""}
+      </div>
+
+      <div class="hl-block">
         <h3>Next step</h3>
         <div class="field"><input id="nextStep" placeholder="e.g. Call back about the inspection" value="${esc(l.next_steps || "")}"></div>
         <div class="hl-due-pick">
@@ -803,6 +825,30 @@
       if (b.dataset.move === "won" || b.dataset.move === "lost") { close(); moveTo(id, b.dataset.move); return; }
       moveTo(id, b.dataset.move, reopen);
     }));
+
+    // QuickBooks and payment ticks
+    const saveMoney = async (patchMoney) => {
+      const cur = (l.details && l.details.money) || {};
+      const next = { ...cur, ...patchMoney, set_by: state.me.full_name || state.me.email, set_at: new Date().toISOString() };
+      await saveLead(l, { details: { ...(l.details || {}), money: next } });
+    };
+    $$("[data-money]", m).forEach((cb) => (cb.onchange = async () => {
+      const k = cb.dataset.money, on = cb.checked;
+      try {
+        if (k === "qb") {
+          if (on && l.next_steps === QB_STEP) await finishStep(l);
+          else await saveLead(l, { in_quickbooks: on });
+        } else {
+          await saveMoney({ [k]: on, ...(k === "paid" && !on ? { paid_via: "" } : {}) });
+        }
+        const lab = (MONEY.find((x) => x[0] === k) || [])[1];
+        await S.addNote(l.id, `${on ? "" : "Unticked: "}${lab === "In QB" ? "In QuickBooks" : lab}`);
+        state.notes = await S.allNotes();
+        renderBoard();
+        reopen();
+      } catch (e) { fail(e); }
+    }));
+    if ($("#paidVia", m)) $("#paidVia", m).onchange = async (e) => { try { await saveMoney({ paid_via: e.target.value }); reopen(); } catch (err) { fail(err); } };
 
     // Client list, QuickBooks and invoice
     if ($("#addClient", m)) $("#addClient", m).onclick = () => {
