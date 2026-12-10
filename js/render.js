@@ -94,6 +94,12 @@
     const [y, m, d] = iso.split("-").map(Number);
     return `${m}/${d}/${String(y).slice(-2)}`;
   }
+  // "12/15/26", plus "overdue" when the date has passed and the item isn't complete
+  function dueLabel(it) {
+    if (!it.due) return "";
+    const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return shortDate(it.due) + (it.due < today && (it.status || "open") !== "done" ? " (overdue)" : "");
+  }
   const punchVisible = (items) => (items || []).filter((i) => i.photo || String(i.text || i.note || "").trim());
   function groupPunch(items) {
     const groups = [];
@@ -282,13 +288,13 @@
           <figcaption>Pin numbers match the item numbers below. <span class="pin-key"><i style="background:#e8644a"></i>Open <i style="background:#f3a33a"></i>In progress <i style="background:#009344"></i>Complete</span></figcaption></figure>`;
         const nums = numberPunch(c.items);
         for (const g of groupPunch(c.items)) {
-          body += `<h3 class="rp-h3">${esc(g.title)}</h3><table class="rp-table rp-punch"><thead><tr><th>Photo</th><th>Item</th><th>Priority</th><th>Assigned</th><th>Status</th></tr></thead><tbody>`;
+          body += `<h3 class="rp-h3">${esc(g.title)}</h3><table class="rp-table rp-punch"><thead><tr><th>Photo</th><th>Item</th><th>Priority</th><th>Assigned</th><th>Due</th><th>Status</th></tr></thead><tbody>`;
           for (const it of g.items) {
             const url = it.photo ? photoUrl(it.photo) : "";
             const tags = punchTags(it);
             body += `<tr class="st-${esc(it.status || "open")}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}</td>
               <td><span class="rp-num">${nums.get(it.id)}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(it.text)}</div>` : ""}${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}${mapUrl(it.loc) ? `<a class="rp-tag rp-map" href="${esc(mapUrl(it.loc))}" target="_blank" rel="noopener">📍 View on map</a>` : ""}</td>
-              <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Assigned">${esc(it.assigned || "")}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
+              <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Assigned">${esc(it.assigned || "")}</td><td data-label="Due" class="${/overdue/.test(dueLabel(it)) ? "rp-overdue" : ""}">${esc(dueLabel(it))}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
           }
           body += `</tbody></table>`;
         }
@@ -322,5 +328,5 @@
       </article>`;
   }
 
-  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
+  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE };
 })();

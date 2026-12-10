@@ -258,7 +258,7 @@
 
       if (sec.kind === "punchlist") {
         // Compact table per inspection date: photo, task (with notes), priority, assigned to, status
-        const COLS = [1700, CONTENT_W - 1700 - 1300 - 1300 - 1150, 1300, 1300, 1150];
+        const COLS = [1600, CONTENT_W - 1600 - 1150 - 1250 - 1050 - 1100, 1150, 1250, 1050, 1100];
         const pad = { top: 70, bottom: 70, left: 90, right: 90 };
         const small = (text, o = {}) => new d.Paragraph({ style: "HHBody", spacing: { after: 0 }, children: [t(text, { size: 17, ...o })] });
         const cell = (i, children, o = {}) => new d.TableCell({ width: { size: COLS[i], type: d.WidthType.DXA }, shading: shade(PANEL), margins: pad, children, ...o });
@@ -280,7 +280,7 @@
         const nums = R.numberPunch(c.items);
         for (const g of R.groupPunch(c.items)) {
           children.push(kicker(g.title));
-          const head = new d.TableRow({ tableHeader: true, cantSplit: true, children: ["Photo", "Item", "Priority", "Assigned", "Status"].map((h, i) =>
+          const head = new d.TableRow({ tableHeader: true, cantSplit: true, children: ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].map((h, i) =>
             new d.TableCell({ width: { size: COLS[i], type: d.WidthType.DXA }, shading: shade(BROWN), margins: pad,
               children: [small(h, { bold: true, color: "FFFFFF" })] })) });
           const rows = [head];
@@ -301,7 +301,8 @@
               cell(1, body),
               cell(2, [small(R.tierShort(it.tier))]),
               cell(3, [small(it.assigned || "")]),
-              cell(4, [small(R.statusLabel(st), { bold: st !== "open", color: st === "done" ? GREEN : st === "progress" ? "B26B00" : TEXT })]),
+              cell(4, [small(R.dueLabel(it), /overdue/.test(R.dueLabel(it)) ? { bold: true, color: PINK } : {})]),
+              cell(5, [small(R.statusLabel(st), { bold: st !== "open", color: st === "done" ? GREEN : st === "progress" ? "B26B00" : TEXT })]),
             ] }));
           });
           children.push(new d.Table({ width: { size: CONTENT_W, type: d.WidthType.DXA }, columnWidths: COLS, layout: d.TableLayoutType.FIXED, borders: gapBorders, rows }));
@@ -541,14 +542,14 @@
 
       if (sec.kind === "punchlist") {
         // Compact table per inspection date (same columns as Word)
-        const COLS = [84, 0, 66, 70, 60], GAP = 2, PAD = 6, SZ = 8.5, LEAD = 11;
-        COLS[1] = CW - COLS[0] - COLS[2] - COLS[3] - COLS[4] - 4 * GAP;
+        const COLS = [78, 0, 58, 64, 54, 58], GAP = 2, PAD = 6, SZ = 8.5, LEAD = 11;
+        COLS[1] = CW - COLS[0] - COLS[2] - COLS[3] - COLS[4] - COLS[5] - 5 * GAP;
         const xs = COLS.reduce((a, w, i) => (a.push(i ? a[i - 1] + COLS[i - 1] + GAP : M), a), []);
         const PH = 64;
         const headRow = () => {
           fill(BROWN); doc.rect(M, y, CW, 18, "F");
           font("bold"); doc.setFontSize(8.5); color("FFFFFF");
-          ["Photo", "Item", "Priority", "Assigned", "Status"].forEach((h, i) => doc.text(h, xs[i] + PAD, y + 12));
+          ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].forEach((h, i) => doc.text(h, xs[i] + PAD, y + 12));
           y += 18 + GAP;
         };
         const cellLines = (text, w) => { font("normal"); doc.setFontSize(SZ); return doc.splitTextToSize(String(text || ""), w - 2 * PAD); };
@@ -583,8 +584,9 @@
             const tagLines = tags ? cellLines(tags, COLS[1]) : [];
             const assignedLines = cellLines(it.assigned, COLS[3]);
             const prioLines = cellLines(R.tierShort(it.tier), COLS[2]);
+            const due = R.dueLabel(it), dueLines = cellLines(due, COLS[4]);
             const link = R.mapUrl(it.loc);
-            const h = Math.max(size ? size.h + 2 * PAD : 0, 11 + taskH + noteH + (tagLines.length + (link ? 1 : 0)) * 10 + 2 * PAD - 2, assignedLines.length * LEAD + 2 * PAD, prioLines.length * LEAD + 2 * PAD, 24);
+            const h = Math.max(size ? size.h + 2 * PAD : 0, 11 + taskH + noteH + (tagLines.length + (link ? 1 : 0)) * 10 + 2 * PAD - 2, assignedLines.length * LEAD + 2 * PAD, dueLines.length * LEAD + 2 * PAD, prioLines.length * LEAD + 2 * PAD, 24);
             if (y + h > BOTTOM) { newPage(); headRow(); }
             const top = y;
             fill(PANEL); COLS.forEach((w, i) => doc.rect(xs[i], top, w, h, "F"));
@@ -599,8 +601,10 @@
             font("normal"); doc.setFontSize(SZ); color(TEXT);
             prioLines.forEach((l, i) => doc.text(l, xs[2] + PAD, top + PAD + 7 + i * LEAD));
             assignedLines.forEach((l, i) => doc.text(l, xs[3] + PAD, top + PAD + 7 + i * LEAD));
+            if (/overdue/.test(due)) { font("bold"); color(PINK); }
+            dueLines.forEach((l, i) => doc.text(l, xs[4] + PAD, top + PAD + 7 + i * LEAD));
             font(st === "open" ? "normal" : "bold"); color(st === "done" ? GREEN : st === "progress" ? "B26B00" : TEXT);
-            doc.text(R.statusLabel(st), xs[4] + PAD, top + PAD + 7);
+            doc.text(R.statusLabel(st), xs[5] + PAD, top + PAD + 7);
             y = top + h + GAP;
           }
           y += 8;

@@ -680,7 +680,8 @@
   // Punch list (estate inspections): one compact row per task, tap to edit.
   // Items are grouped by inspection date; open items can come over from last month.
   const firstLine = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
-  const newPunchItem = (date) => ({ id: uid(), photo: null, date, text: "", note: "", tier: "", assigned: "", status: "open", approval: "no", carried: "" });
+  // Due date starts as the day the item is added; tap it to change
+  const newPunchItem = (date) => ({ id: uid(), photo: null, date, text: "", note: "", tier: "", assigned: "", due: todayIso(), status: "open", approval: "no", carried: "" });
   // Location of a punch list item (where its photo was taken)
   const wantsLoc = (secKey) => { const sec = state.report.sections.find((x) => x.key === secKey); return !!sec && sec.kind === "punchlist"; };
   let locDeniedShown = false;
@@ -738,7 +739,7 @@
           <summary>
             <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}</span>
             <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || "New item")}</span>
-              <span class="ps-meta">${esc([R.tierShort(it.tier), it.assigned, it.approval === "yes" ? "Approval needed" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="ps-meta">${esc([R.tierShort(it.tier), it.assigned, it.due ? `Due ${R.shortDate(it.due)}` : "", it.approval === "yes" ? "Approval needed" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
             <button type="button" class="ps-status" data-cycle data-sec="${k}" data-id="${id}" title="Tap to change status">${esc(R.statusLabel(st))}</button>
           </summary>
           <div class="punch-body">
@@ -763,6 +764,7 @@
                 <div class="field"><label>Priority</label><select data-path="item:${k}:${id}:tier" data-redraw>${opt(TIER_OPTS, it.tier)}</select></div>
                 <div class="field"><label>Status</label><select data-path="item:${k}:${id}:status" data-redraw>${opt(STATUS_OPTS, st)}</select></div>
                 <div class="field"><label>Assigned to</label><input data-path="item:${k}:${id}:assigned" data-redraw value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team" autocomplete="off"></div>
+                <div class="field"><label>Due date</label><input type="date" data-path="item:${k}:${id}:due" data-redraw value="${esc(it.due || "")}"></div>
                 <div class="field"><label>Approval</label><select data-path="item:${k}:${id}:approval" data-redraw>${opt([["no", "Not needed"], ["yes", "Needed"]], it.approval || "no")}</select></div>
                 <div class="field"><label>Inspection date</label><input type="date" data-path="item:${k}:${id}:date" data-redraw value="${esc(it.date || "")}"></div>
               </div>

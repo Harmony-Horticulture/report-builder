@@ -48,7 +48,9 @@
 .rp-punch { font-size: 0.85rem; table-layout: fixed; }
 .rp-punch th:nth-child(1) { width: 110px; }
 .rp-punch th:nth-child(3), .rp-punch th:nth-child(4) { width: 92px; }
-.rp-punch th:nth-child(5) { width: 84px; }
+.rp-punch th:nth-child(5) { width: 78px; }
+.rp-punch th:nth-child(6) { width: 84px; }
+.rp-punch td.rp-overdue { color: #F065A5; font-weight: 700; }
 .rp-punch th, .rp-punch td { padding: 6px 8px; }
 .rp-punch tr { break-inside: avoid; page-break-inside: avoid; }
 .rp-pphoto img { width: 100%; max-height: 100px; object-fit: cover; display: block; border-radius: 2px; }
@@ -60,7 +62,7 @@
 .rp-punch tr.st-progress td.rp-status { color: #B26B00; font-weight: 700; }
 @media (max-width: 700px) {
   .rp-punch th:nth-child(1) { width: 64px; }
-  .rp-punch th:nth-child(3), .rp-punch th:nth-child(4), .rp-punch th:nth-child(5) { width: 62px; }
+  .rp-punch th:nth-child(3), .rp-punch th:nth-child(4), .rp-punch th:nth-child(5), .rp-punch th:nth-child(6) { width: 58px; }
   .rp-punch { font-size: 0.78rem; }
 }
 .rp-map-fig { margin: 10px 0 6px; break-inside: avoid; page-break-inside: avoid; }
@@ -75,7 +77,7 @@
   .rp-punch thead { display: none; }
   .rp-punch tr { display: grid; grid-template-columns: 108px 1fr; gap: 0 10px; background: #F2F2F2; margin-bottom: 6px; padding: 8px; border-radius: 4px; }
   .rp-punch td { background: transparent !important; padding: 0 0 2px; border: 0 !important; }
-  .rp-punch td.rp-pphoto { grid-row: span 4; }
+  .rp-punch td.rp-pphoto { grid-row: span 5; }
   .rp-pphoto img { max-height: 120px; }
   .rp-punch td[data-label] { font-size: 0.8rem; color: #595959; }
   .rp-punch td[data-label]:empty { display: none; }
