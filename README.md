@@ -46,19 +46,25 @@ The **Leads** page (`leads.html`, linked from the menu for admins) keeps every n
 
 ## Harmony Leads (the pipeline board)
 
-**Harmony Leads** (`leads-app/`, admins only) is a small app of its own for Krista and Kasey to work leads from, on a computer or as an app on their phones. It uses the same login and the same leads as the Leads page, so nothing is entered twice.
+**Harmony Leads** (`leads-app/`, admins only) is a small app of its own for Krista and Kasey to work leads from, on a computer or as an app on their phones. It uses the same login and the same leads as the Leads page, so nothing is entered twice. The columns follow how we work:
 
-- **Board:** New, Called, Site visit booked, Quoted, Won and Lost. Drag a card to another column on a computer; on a phone, open the lead and tap a column under **Move to** (the column names at the top jump across). The Leads page's finer stages are grouped: New holds New and Intake received, Called holds Contacted and Waiting on intake form.
+| Column | What it means | What the app does |
+|---|---|---|
+| **New** | The lead is in. **Called** shows once someone has called. | First call logged marks it Called |
+| **Intake form** | Intake form sent, or back | Next step "Check the intake form came back" |
+| **Inspection booked** | Follow-up email sent with the inspection date | Asks for the date and adds them to the client list (Time Tracker and reports) so the inspection time can be logged |
+| **Quoted** | Inspection report and QuickBooks estimate sent | QuickBooks needs the customer first: shows **Copy for QuickBooks**, then the next steps run Add to QuickBooks > Send the report and estimate > Follow up on the estimate |
+| **Won** | They approved the estimate | Next step "Turn the estimate into an invoice in QuickBooks" until **Invoice made** |
+| **Lost** | It didn't go ahead | Asks why |
+
 - **Today:** overdue next steps first, then anything due today, with a count of open leads that have no due date.
-- **Next step and due date** on every lead, with Today, Tomorrow, In 3 days and Next week buttons. **Done, clear it** records the finished step in the history.
-- **Call log:** one tap for the outcome (Left voicemail, No answer, Spoke: booking a site visit and so on) plus an optional note. The first call moves a New lead to Called, and the next step is filled in from the outcome. Each card shows the last call, so no one calls the same person twice.
-- **Won:** adds the lead to the client list that the Time Tracker and reports share (or links it to a client with the same name), then shows the details to **Copy for QuickBooks** and keeps "Add to QuickBooks as a customer" on Today until **It's in QuickBooks** is ticked.
-- **Lost** asks why (Went with someone else, Too expensive and so on).
-- **+ Add a lead** for calls, texts and referrals. Slack gets the same message as from the Leads page. Leads from the website, the intake form and the hourly check appear on their own.
-- **Full details** opens the lead on the Leads page for the intake answers, photos and every field.
+- **Next step and due date** on every lead. **Done, clear it** records the step, and finishing a QuickBooks step sets up the next one.
+- **Call log:** one tap for the outcome plus an optional note, and the next step is filled in from the outcome. Each card shows the last call, so no one calls the same person twice.
+- **Emails to each other:** when Krista adds a lead or moves one to another column, Kasey gets an email, and the other way round (from the Leads page too). The person who made the change doesn't get one. Leads the hourly check adds already come with their own alert. Function: `supabase/functions/lead-alert` (uses the same Gmail secret as report emails).
+- Drag cards on a computer; on a phone open the lead and tap **Move to**. **Full details** opens the lead on the Leads page for intake answers and photos.
 - **On a phone:** open the app's address, then Share > Add to Home Screen (iPhone) or Install (Android). It opens full screen as **Leads**.
 
-**Setting it up:** run `supabase/12_leads_pipeline.sql` once in Supabase > SQL Editor. The app is at `https://harmony-horticulture.github.io/report-builder/leads-app/`. Try it without signing in: `leads-app/?demo`.
+**Setting it up:** run `supabase/12_leads_pipeline.sql` and `supabase/13_leads_process.sql` once in Supabase > SQL Editor, and deploy the `lead-alert` function. The app is at `https://harmony-horticulture.github.io/report-builder/leads-app/`. Try it without signing in: `leads-app/?demo`.
 
 ## Statement check
 
@@ -111,7 +117,8 @@ The **SOPs** page (`sops.html`, in the menu for everyone, and in the Time Tracke
 | `supabase/02_leads.sql` | Lead tables and security rules |
 | `integrations/google-form-intake.gs` | Sends each intake form answer to the Leads page |
 | `leads-app/` | Harmony Leads, the pipeline board (its own phone app: `index.html`, `app.js`, `app.css`, `manifest.webmanifest`, `sw.js`) |
-| `supabase/12_leads_pipeline.sql` | Next step due dates, the call log and Won adding the client |
+| `supabase/12_leads_pipeline.sql`, `13_leads_process.sql` | Next step due dates, the call log and adding a lead to the client list |
+| `supabase/functions/lead-alert` | Emails the other admin when a lead is added or moved |
 
 ## Still open
 

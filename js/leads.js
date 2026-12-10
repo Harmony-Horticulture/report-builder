@@ -63,8 +63,21 @@
       async intakes(id) { return ok(await sb.from("lead_intakes").select("*").eq("lead_id", id).order("submitted_at", { ascending: false })); },
       async notes(id) { return ok(await sb.from("lead_notes").select("*").eq("lead_id", id).order("created_at", { ascending: false })); },
       async people() { try { return ok(await sb.rpc("lead_people")); } catch (e) { return []; } },
-      async update(id, patch) { return ok(await sb.from("leads").update(patch).eq("id", id).select("*").single()); },
-      async add(row) { return ok(await sb.from("leads").insert({ ...row, created_by: meCache && meCache.id }).select("*").single()); },
+      async update(id, patch) {
+        // A step change emails the other admin (supabase/functions/lead-alert)
+        const was = "stage" in patch ? (await sb.from("leads").select("stage").eq("id", id).single()).data : null;
+        const row = ok(await sb.from("leads").update(patch).eq("id", id).select("*").single());
+        if (was && was.stage !== row.stage) this.alert(id, "moved");
+        return row;
+      },
+      async add(row) {
+        const lead = ok(await sb.from("leads").insert({ ...row, created_by: meCache && meCache.id }).select("*").single());
+        this.alert(lead.id, "added");
+        return lead;
+      },
+      alert(lead_id, event) {
+        sb.functions.invoke("lead-alert", { body: { lead_id, event, app_url: appUrl() } }).catch(() => {});
+      },
       async remove(id) { ok(await sb.from("leads").delete().eq("id", id)); },
       async uploadLeadPhoto(leadId, blob) {
         const path = `${leadId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
