@@ -66,6 +66,7 @@ Type the password straight into Supabase. Don't paste it into chat or email.
 3. Do the same with the name `polish-report` and [`supabase/functions/polish-report/index.ts`](../supabase/functions/polish-report/index.ts).
 4. Do the same with the name `open-report` and [`supabase/functions/open-report/index.ts`](../supabase/functions/open-report/index.ts), and turn **off** "Enforce JWT verification" for it (clients open reports without signing in; the function checks the link and access code itself).
 5. Run `supabase/11_report_access.sql` in the SQL Editor. It locks the shared report files and adds the record of when reports are opened.
+6. Optional, automatic access-code texts: once a Twilio toll-free number is verified, add the secrets `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (like +18005551234) under **Edge Functions > Secrets**. Until then the Report ready screen keeps its **Text code** button.
 
 ## 8. AI polish (only when you're ready)
 

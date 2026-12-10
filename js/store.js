@@ -275,6 +275,11 @@
       async sendReport({ report, to, message, greet, part, items_for, item_count, extra, type_name }) {
         return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, type_name: type_name || undefined, app_url: appUrl() });
       },
+      // The access code texted from the Twilio number. Fails with
+      // "sms_not_set_up" until Twilio is connected.
+      async textCode({ report, phone }) {
+        return callFunction("send-report", { report_id: report.id, sms_to: phone, app_url: appUrl() });
+      },
       // The report's access code in its own email, separate from the link
       async emailCode({ report, to, greet }) {
         return callFunction("send-report", { report_id: report.id, to, greet, code_only: true, app_url: appUrl() });
@@ -603,6 +608,7 @@
         return { ok: true, demo: true };
       },
       async emailCode() { return { ok: true }; },
+      async textCode() { throw new Error("sms_not_set_up"); },
       async logText({ report, to, message, items_for }) {
         const r = db.reports.find((x) => x.id === report.id);
         const now = new Date().toISOString();

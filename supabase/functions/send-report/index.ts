@@ -11,6 +11,9 @@
 //                        Supabase sign-in emails)
 // Optional:
 //   GMAIL_USER           sending mailbox (default accounting@harmonyhorticulture.com)
+//   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
+//                        turn on automatic access-code texts (sms_to).
+//                        Without them the app keeps its Text code button.
 //   APP_URL              the app's web address, e.g.
 //                        https://harmony-horticulture.github.io/report-builder/
 // =====================================================================
@@ -40,16 +43,34 @@ Deno.serve(async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra, code_only, type_name } = await req.json();
+    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra, code_only, sms_to, type_name } = await req.json();
     if (part && !/^[0-9a-z-]{8,40}$/i.test(String(part))) return json({ error: "That recipient's copy wasn't found." }, 400);
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return json({ error: "Enter a valid email address." }, 400);
+    if (!sms_to && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return json({ error: "Enter a valid email address." }, 400);
 
     const { data: report, error } = await sb.from("reports").select("*").eq("id", report_id).single();
     if (error || !report) return json({ error: "Report not found." }, 404);
     // A person can get a different kind of report than the client (one entry page, several layouts)
     const typeName = String(type_name || report.type_name || "Property Report").replace(/[\r\n]+/g, " ").slice(0, 80);
     if (!code_only && !report.share_token) return json({ error: "The report wasn't prepared for sending. Please try again." }, 400);
-    if (code_only && !(report.content && report.content._access_code)) return json({ error: "This report doesn't have an access code." }, 400);
+    if ((code_only || sms_to) && !(report.content && report.content._access_code)) return json({ error: "This report doesn't have an access code." }, 400);
+
+    // The access code by text, from the Twilio number (only once it's set up)
+    if (sms_to) {
+      const sid = Deno.env.get("TWILIO_ACCOUNT_SID"), tok = Deno.env.get("TWILIO_AUTH_TOKEN"), from = Deno.env.get("TWILIO_FROM");
+      if (!sid || !tok || !from) return json({ error: "sms_not_set_up" }, 501);
+      let num = String(sms_to).replace(/[^\d+]/g, "");
+      if (!num.startsWith("+")) num = num.length === 10 ? "+1" + num : num.length === 11 && num.startsWith("1") ? "+" + num : "";
+      if (!/^\+\d{10,15}$/.test(num)) return json({ error: "That mobile number doesn't look right." }, 400);
+      const body = `Harmony Horticulture: your report access code is ${report.content._access_code}. Reply STOP to opt out.`;
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+        method: "POST",
+        headers: { Authorization: "Basic " + btoa(`${sid}:${tok}`), "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ To: num, From: from, Body: body }),
+      });
+      if (!res.ok) { console.error("Twilio error", res.status, await res.text()); return json({ error: "The text didn't go through. Use Text code instead." }, 502); }
+      await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: user.id, sent_to: `Text ${num} (access code)`, message: "" });
+      return json({ ok: true });
+    }
 
     let appUrl = Deno.env.get("APP_URL") || String(app_url || "");
     if (!/^https?:\/\//.test(appUrl)) return json({ error: "Missing app address." }, 400);
