@@ -1,11 +1,11 @@
 // =====================================================================
 // Harmony Leads: the lead pipeline for Krista and Kasey.
 //
-// A board with New, Called, Site visit booked, Quoted, Won and Lost.
+// A board with New, Intake form, Inspection booked, Quoted, Won and Lost,
 // Every open lead has a next step and a due date (overdue first), a
-// call log so no one calls the same person twice, and Won adds the lead
-// to the client list shared by the Time Tracker and reports, with a
-// QuickBooks reminder.
+// call log so no one calls the same person twice, and the client list,
+// QuickBooks and invoice steps follow how we work. Adding or moving a
+// lead emails the other admin (supabase/functions/lead-alert).
 //
 // Uses the same login and the same leads tables as the Leads page
 // (../leads.html). New leads from the website, the intake form and the
@@ -27,18 +27,21 @@
   const rootUrl = () => location.origin + location.pathname.replace(/leads-app\/[^/]*$/, "");
   const Q = LIVE ? "" : "?demo";
 
-  // The Leads page keeps finer stages. The board groups them into six
-  // columns, so both pages keep working on the same leads.
+  // The columns follow how we work: a lead comes in, fills in the intake
+  // form, we book the inspection, send the report and QuickBooks estimate
+  // (Quoted), they approve the estimate (Won) and we turn it into an
+  // invoice. The Leads page keeps finer stages; the board groups them so
+  // both pages keep working on the same leads.
   const COLUMNS = [
-    { key: "new", label: "New", stages: ["new", "intake_received"], set: "new" },
-    { key: "called", label: "Called", stages: ["contacted", "intake_sent"], set: "contacted" },
-    { key: "visit", label: "Site visit booked", stages: ["scheduled"], set: "scheduled" },
+    { key: "new", label: "New", stages: ["new", "contacted"], set: "new" },
+    { key: "intake", label: "Intake form", stages: ["intake_sent", "intake_received"], set: "intake_sent" },
+    { key: "visit", label: "Inspection booked", stages: ["scheduled"], set: "scheduled" },
     { key: "quoted", label: "Quoted", stages: ["proposal_sent"], set: "proposal_sent" },
     { key: "won", label: "Won", stages: ["won"], set: "won" },
     { key: "lost", label: "Lost", stages: ["lost"], set: "lost" },
   ];
   const colOf = (stage) => COLUMNS.find((c) => c.stages.includes(stage)) || COLUMNS[0];
-  const SUBSTAGE = { intake_received: "Intake form in", intake_sent: "Waiting on intake form" };
+  const SUBSTAGE = { contacted: "Called", intake_received: "Intake form back", intake_sent: "Intake form sent" };
   const OPEN = (l) => l.stage !== "won" && l.stage !== "lost";
   const CHANNEL = { phone: "Phone call", text: "Text", email: "Email", website: "Website form", intake_form: "Intake form", referral: "Referral", other: "Other" };
   // Quick outcomes for the call log. "move" is the column a first call suggests.
@@ -46,15 +49,20 @@
     { key: "voicemail", label: "Left voicemail", next: "Call again", days: 2 },
     { key: "no_answer", label: "No answer", next: "Call again", days: 1 },
     { key: "texted", label: "Texted them", next: "Check for a reply", days: 1 },
-    { key: "spoke_visit", label: "Spoke: booking a site visit", next: "Confirm the site visit", days: 1, move: "visit" },
-    { key: "spoke_intake", label: "Spoke: sending intake form", next: "Check the intake form came back", days: 3 },
-    { key: "spoke_quote", label: "Spoke: sending a quote", next: "Send the quote", days: 2 },
+    { key: "spoke_intake", label: "Spoke: sending the intake form", next: "Check the intake form came back", days: 3, move: "intake" },
+    { key: "spoke_visit", label: "Spoke: booking the inspection", next: "Send the follow-up email with the inspection date", days: 0, move: "visit" },
+    { key: "spoke_quote", label: "Spoke: about the estimate", next: "Follow up on the estimate", days: 5 },
     { key: "spoke_other", label: "Spoke: other", next: "", days: 3 },
     { key: "wrong", label: "Wrong number", next: "Find another way to reach them", days: 1 },
   ];
   const OUTCOME = Object.fromEntries(OUTCOMES.map((o) => [o.key, o]));
   const LOST_REASONS = ["Went with someone else", "Too expensive", "Outside our area", "Not a fit for our services", "Never heard back", "Other"];
   const QB_STEP = "Add to QuickBooks as a customer";
+  const EST_STEP = "Send the report and the QuickBooks estimate";
+  const FOLLOW_STEP = "Follow up on the estimate";
+  const INVOICE_STEP = "Turn the estimate into an invoice in QuickBooks";
+  // Open leads, plus won leads that still have a step (the invoice)
+  const ACTIVE = (l) => OPEN(l) || (l.stage === "won" && !!l.next_step_due);
 
   // -------------------------------------------------------------------
   // Data: Supabase when connected, otherwise a demo copy in this browser
@@ -94,6 +102,12 @@
         if (error) throw new Error(error.message);
         return data;
       },
+      // Email the other admin (Krista <-> Kasey) about a new or moved lead
+      async alert(lead_id, event) {
+        const { data, error } = await sb.functions.invoke("lead-alert", { body: { lead_id, event, app_url: rootUrl() } });
+        if (error) throw new Error(error.message);
+        return data;
+      },
       onChange(fn) {
         sb.channel("hl-leads").on("postgres_changes", { event: "*", schema: "public", table: "leads" }, fn).subscribe();
       },
@@ -118,14 +132,14 @@
           L("d1", 0, { project_name: "Marigold Residence", contact_name: "Jamie Marigold", email: "jamie@example.com", phone: "480-555-0101", address: "100 E Example Rd, Scottsdale, AZ 85260", channel: "website", request: "Citrus grove looks stressed after the summer. Limes dropping leaves.", next_steps: "Call back", next_step_due: d(0) }),
           L("d2", -1, { project_name: "Saguaro Heights HOA", contact_name: "Pat Rivera", company: "Saguaro Heights HOA", email: "pat@example.org", phone: "602-555-0144", channel: "intake_form", stage: "intake_received", request: "Common area plants failing near the entrance." }),
           L("d3", -4, { project_name: "Ocotillo Residence", contact_name: "Chris Ocotillo", phone: "480-555-0177", stage: "contacted", request: "Two palms dying in the back yard.", next_steps: "Call again", next_step_due: d(-2) }),
-          L("d4", -8, { project_name: "Agave Residence", contact_name: "Sam Agave", email: "sam@example.net", phone: "602-555-0122", channel: "text", stage: "scheduled", request: "Roses keep dying, wants a diagnosis.", next_steps: "Site visit at 9 AM", next_step_due: d(2), zone_quote: 350 }),
+          L("d4", -8, { project_name: "Agave Residence", contact_name: "Sam Agave", email: "sam@example.net", phone: "602-555-0122", channel: "text", stage: "scheduled", request: "Roses keep dying, wants a diagnosis.", next_steps: "Inspection", in_quickbooks: false, next_step_due: d(2), zone_quote: 350 }),
           L("d5", -12, { project_name: "Cholla Estate", contact_name: "Morgan Cholla", email: "morgan@example.com", phone: "480-555-0155", channel: "referral", stage: "proposal_sent", request: "Monthly oversight for a 3-acre estate.", next_steps: "Follow up on the proposal", next_step_due: d(-1) }),
           L("d6", -20, { project_name: "Palo Verde Residence", contact_name: "Alex Verde", email: "alex@example.com", phone: "480-555-0199", stage: "won", won_at: ts(-2), request: "Monthly oversight of the estate grounds.", in_quickbooks: true }),
           L("d7", -25, { project_name: "Mesquite Residence", contact_name: "Robin Mesquite", phone: "602-555-0133", stage: "lost", closed_reason: "Went with someone else", request: "Lemon tree dying." }),
         ],
         notes: [
           { id: 1, lead_id: "d3", created_at: ts(-3), author_name: "Kasey", automatic: false, kind: "call", call_outcome: "voicemail", body: "Left voicemail" },
-          { id: 2, lead_id: "d4", created_at: ts(-6), author_name: "Krista", automatic: false, kind: "call", call_outcome: "spoke_visit", body: "Spoke: booking a site visit. Gate code is on the intake." },
+          { id: 2, lead_id: "d4", created_at: ts(-6), author_name: "Krista", automatic: false, kind: "call", call_outcome: "spoke_visit", body: "Spoke: booking the inspection. Gate code is on the intake." },
         ],
       };
     };
@@ -163,13 +177,13 @@
         let c = db.clients.find((x) => x.name.toLowerCase() === name.toLowerCase());
         if (!c) { c = { id: db.clients.length + 1, name }; db.clients.push(c); }
         l.client_id = c.id;
-        if (!l.in_quickbooks) { l.next_steps = QB_STEP; l.next_step_due = today(); }
         note(lead_id, `Added to the client list as "${name}" (Time Tracker and reports)`, { automatic: true });
         save();
         return c.id;
       },
       async clientName(id) { const c = db.clients.find((x) => x.id === id); return c ? c.name : ""; },
       async notify() { return { slack: "demo" }; },
+      async alert() { return { ok: true, sent: 0 }; },
       onChange() {},
     };
   }
@@ -222,7 +236,7 @@
   const callsFor = (id) => notesFor(id).filter((n) => n.kind === "call");
   // How a due date reads, and how urgent it is
   function due(l) {
-    if (!OPEN(l) && !(l.stage === "won" && !l.in_quickbooks)) return null;
+    if (!ACTIVE(l)) return null;
     if (!l.next_step_due) return { cls: "none", text: l.next_steps ? "No date" : "No next step" };
     const n = daysBetween(today(), l.next_step_due);
     if (n < 0) return { cls: "over", text: n === -1 ? "Overdue 1 day" : `Overdue ${-n} days` };
@@ -316,7 +330,7 @@
   // -------------------------------------------------------------------
   function renderBoard() {
     const t = today();
-    const open = state.leads.filter((l) => OPEN(l) || (l.stage === "won" && !l.in_quickbooks));
+    const open = state.leads.filter(ACTIVE);
     const overdue = open.filter((l) => l.next_step_due && l.next_step_due < t);
     const dueToday = open.filter((l) => l.next_step_due === t);
     const noStep = state.leads.filter((l) => OPEN(l) && !l.next_step_due);
@@ -353,7 +367,7 @@
           let rows = state.leads.filter((l) => c.stages.includes(l.stage) && matches(l));
           let hidden = 0;
           if ((c.key === "won" || c.key === "lost") && !state.showOldClosed) {
-            const keep = rows.filter((l) => (l.won_at || l.updated_at || "").slice(0, 10) >= cutoff || (c.key === "won" && !l.in_quickbooks));
+            const keep = rows.filter((l) => (l.won_at || l.updated_at || "").slice(0, 10) >= cutoff || ACTIVE(l));
             hidden = rows.length - keep.length;
             rows = keep;
           }
@@ -396,7 +410,7 @@
     const calls = callsFor(l.id);
     const last = calls[0];
     const sub = SUBSTAGE[l.stage];
-    const qbTodo = l.stage === "won" && !l.in_quickbooks;
+    const invTodo = l.stage === "won" && l.next_steps === INVOICE_STEP;
     return `<article class="hl-card ${d && d.cls === "over" ? "is-over" : ""}" draggable="true" data-id="${esc(l.id)}" data-open="${esc(l.id)}" tabindex="0">
       <div class="hl-card-name">${esc(name(l))}</div>
       ${l.contact_name && l.contact_name !== name(l) ? `<div class="hl-card-sub">${esc(l.contact_name)}</div>` : ""}
@@ -404,7 +418,8 @@
       ${sub ? `<div class="hl-tag">${esc(sub)}</div>` : ""}
       ${d ? `<div class="hl-card-next"><span class="hl-due ${d.cls}">${esc(d.text)}</span> ${esc(l.next_steps || "")}</div>` : ""}
       ${l.stage === "lost" && l.closed_reason ? `<div class="hl-card-sub">${esc(l.closed_reason)}</div>` : ""}
-      ${l.stage === "won" ? `<div class="hl-card-sub">${l.client_id ? "✓ On the client list" : "Not on the client list yet"} · ${qbTodo ? `<strong class="hl-pink">Add to QuickBooks</strong>` : "✓ In QuickBooks"}</div>` : ""}
+      ${l.stage === "won" ? `<div class="hl-card-sub">${l.client_id ? "✓ On the client list" : "Not on the client list yet"}${invTodo ? ` · <strong class="hl-pink">Invoice to make</strong>` : ""}</div>` : ""}
+      ${l.stage === "proposal_sent" && !l.in_quickbooks ? `<div class="hl-card-sub"><strong class="hl-pink">Not in QuickBooks yet</strong></div>` : ""}
       <div class="hl-card-foot">
         <span>${last ? `📞 ${esc((OUTCOME[last.call_outcome] || {}).label || "Called")} · ${esc(ago(last.created_at))}` : OPEN(l) ? "Not called yet" : ""}</span>
         ${l.phone && OPEN(l) ? `<a class="hl-call" href="tel:${esc(l.phone.replace(/[^\d+]/g, ""))}" aria-label="Call ${esc(name(l))}">Call</a>` : ""}
@@ -452,19 +467,98 @@
     if (!l || !col || col.stages.includes(l.stage)) return;
     if (colKey === "won") return wonFlow(l, after);
     if (colKey === "lost") return lostFlow(l, after);
+    if (colKey === "visit") return visitFlow(l, after);
+    if (colKey === "quoted") return quotedFlow(l, after);
     try {
-      await saveLead(l, { stage: col.set });
+      const patch = { stage: col.set };
+      if (colKey === "intake" && !l.next_steps) { patch.next_steps = "Check the intake form came back"; patch.next_step_due = addDays(today(), 3); }
+      await saveLead(l, patch);
       toast(`${name(l)} moved to ${col.label}`);
       if (after) after();
     } catch (e) { fail(e); }
   }
 
   async function saveLead(l, patch) {
+    const before = l.stage;
     const row = await S.update(l.id, patch);
     Object.assign(l, row);
+    if (patch.stage && patch.stage !== before) emailOther(l.id, "moved");
     if (patch.stage) state.notes = await S.allNotes();
     renderBoard();
     return l;
+  }
+
+  // Add to the client list the Time Tracker and reports share
+  async function ensureClient(l, nm) {
+    if (l.client_id) return;
+    await S.toClient(l.id, nm || name(l));
+    Object.assign(l, (await S.leads()).find((x) => x.id === l.id) || {});
+  }
+  const clientField = (l) => l.client_id ? "" : `
+    <label class="check"><input type="checkbox" id="addCl" checked> Add them to the client list (Time Tracker and reports)</label>
+    <div class="field" style="margin-top:8px"><label for="clientName">Client name</label><input id="clientName" value="${esc(name(l))}">
+      <div class="hint">Use the name you'll use in QuickBooks. If a client already has this name, the lead is linked to it.</div></div>`;
+  const readClient = (m) => ($("#addCl", m) && $("#addCl", m).checked ? ($("#clientName", m).value.trim() || null) : null);
+
+  // Inspection booked: the date goes in as the next step, and the client
+  // goes on the client list so the inspection time can be logged.
+  function visitFlow(l, after) {
+    const { m, close } = modal(`<p class="eyebrow">Inspection booked</p><h2>${esc(name(l))}</h2>
+      <div class="field"><label for="inspDate">Inspection date</label><input type="date" id="inspDate" value="${esc(l.next_step_due && l.next_step_due >= today() ? l.next_step_due : addDays(today(), 1))}"></div>
+      <label class="check"><input type="checkbox" id="followSent"> The follow-up email with the inspection details is sent</label>
+      <div style="margin-top:12px">${clientField(l)}</div>
+      <div class="btn-row" style="margin-top:12px"><button type="button" id="visitSave">Save</button><button type="button" class="secondary" data-close>Cancel</button></div>`);
+    $("#visitSave", m).onclick = async () => {
+      const d = $("#inspDate", m).value;
+      if (!d) return toast("Pick the inspection date", true);
+      const nm = readClient(m);
+      const btn = $("#visitSave", m);
+      btn.disabled = true;
+      try {
+        const emailed = $("#followSent", m).checked;
+        await saveLead(l, { stage: "scheduled", next_steps: emailed ? "Inspection" : "Send the follow-up email with the inspection details", next_step_due: emailed ? d : today() });
+        if (emailed) await S.addNote(l.id, `Follow-up email sent. Inspection on ${niceDate(d)}`);
+        if (nm) await ensureClient(l, nm);
+        await reload();
+        close();
+        toast(`${name(l)}: inspection booked for ${niceDate(d)}`);
+        if (after) after();
+      } catch (e) { btn.disabled = false; fail(e); }
+    };
+  }
+
+  // Quoted: QuickBooks needs them as a customer before the estimate
+  function quotedFlow(l, after) {
+    const { m, close } = modal(`<p class="eyebrow">Quoted</p><h2>${esc(name(l))}</h2>
+      <p class="small">QuickBooks needs them as a customer before you can make the estimate.</p>
+      ${l.in_quickbooks ? `<p>✓ Already in QuickBooks</p>` : `<pre class="hl-qb">${esc(qbBlock(l))}</pre>
+      <div class="btn-row" style="margin-bottom:10px"><button type="button" class="secondary small" id="qbCopy">Copy for QuickBooks</button></div>
+      <label class="check"><input type="checkbox" id="inQbNow"> They're in QuickBooks as a customer</label>`}
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="estSent"> The inspection report and estimate are sent</label>
+      <div style="margin-top:12px">${clientField(l)}</div>
+      <div class="btn-row" style="margin-top:12px"><button type="button" id="qSave">Move to Quoted</button><button type="button" class="secondary" data-close>Cancel</button></div>`);
+    if ($("#qbCopy", m)) $("#qbCopy", m).onclick = () => copy(qbBlock(l));
+    $("#qSave", m).onclick = async () => {
+      const inQb = l.in_quickbooks || ($("#inQbNow", m) && $("#inQbNow", m).checked);
+      const sent = $("#estSent", m).checked;
+      const nm = readClient(m);
+      const btn = $("#qSave", m);
+      btn.disabled = true;
+      try {
+        const patch = { stage: "proposal_sent", in_quickbooks: !!inQb };
+        if (!inQb) { patch.next_steps = QB_STEP; patch.next_step_due = today(); }
+        else if (!sent) { patch.next_steps = EST_STEP; patch.next_step_due = today(); }
+        else { patch.next_steps = FOLLOW_STEP; patch.next_step_due = addDays(today(), 5); }
+        await saveLead(l, patch);
+        if (inQb && !l.in_quickbooks) await S.addNote(l.id, "Added in QuickBooks");
+        if (sent) await S.addNote(l.id, "Inspection report and estimate sent");
+        if (nm) await ensureClient(l, nm);
+        await reload();
+        close();
+        toast(`${name(l)} moved to Quoted · next: ${patch.next_steps}`);
+        if (after) after();
+      } catch (e) { btn.disabled = false; fail(e); }
+    };
   }
 
   function lostFlow(l, after) {
@@ -479,7 +573,7 @@
       if (!reason) return toast("Pick a reason", true);
       const extra = $("#lostNote", m).value.trim();
       try {
-        await saveLead(l, { stage: "lost", closed_reason: extra ? `${reason}: ${extra}` : reason, next_step_due: null });
+        await saveLead(l, { stage: "lost", closed_reason: extra ? `${reason}: ${extra}` : reason, next_steps: "", next_step_due: null });
         close();
         toast(`${name(l)} marked lost`);
         if (after) after();
@@ -487,29 +581,34 @@
     };
   }
 
-  // Won: add them to the client list (Time Tracker and reports share it),
-  // then remind about QuickBooks with everything ready to copy.
+  // Won = they approved the estimate. Make sure they're on the client
+  // list, then the next step is turning the estimate into an invoice.
   function wonFlow(l, after) {
-    const suggested = name(l);
-    const { m, close } = modal(`<p class="eyebrow">Won</p><h2>${esc(suggested)}</h2>
-      ${l.client_id ? `<p>Already on the client list.</p>` : `
-      <p class="small">This adds them to the client list used by the Time Tracker and the report builder, so everyone can log time and write reports for them.</p>
-      <div class="field"><label for="clientName">Client name</label><input id="clientName" value="${esc(suggested)}">
-        <div class="hint">Use the name you'll use in QuickBooks. If a client already has this name, the lead is linked to it.</div></div>`}
-      <div class="btn-row"><button type="button" id="wonSave">${l.client_id ? "Mark won" : "Mark won and add the client"}</button><button type="button" class="secondary" data-close>Cancel</button></div>`);
+    const { m, close } = modal(`<p class="eyebrow">Won: estimate approved</p><h2>${esc(name(l))}</h2>
+      <p class="small">Next step: <strong>${esc(INVOICE_STEP)}</strong>. It stays on your Today list until you tap <strong>Invoice made</strong>.</p>
+      <label class="check"><input type="checkbox" id="invDone"> I've already turned the estimate into an invoice</label>
+      <div style="margin-top:12px">${clientField(l)}</div>
+      <div class="btn-row" style="margin-top:12px"><button type="button" id="wonSave">Mark won</button><button type="button" class="secondary" data-close>Cancel</button></div>`);
     $("#wonSave", m).onclick = async () => {
-      const nm = l.client_id ? "" : $("#clientName", m).value.trim();
-      if (!l.client_id && !nm) return toast("Give the client a name", true);
+      const nm = readClient(m);
+      const done = $("#invDone", m).checked;
       const btn = $("#wonSave", m);
       btn.disabled = true;
       try {
-        if (l.stage !== "won") await saveLead(l, { stage: "won" });
-        if (!l.client_id) await S.toClient(l.id, nm);
+        await saveLead(l, { stage: "won", in_quickbooks: true, next_steps: done ? "" : INVOICE_STEP, next_step_due: done ? null : today() });
+        if (done) await S.addNote(l.id, "Estimate turned into an invoice");
+        if (nm) await ensureClient(l, nm);
         await reload();
         close();
-        qbReminder(state.leads.find((x) => x.id === l.id), after);
+        toast(`${name(l)} marked won`);
+        if (after) after();
       } catch (e) { btn.disabled = false; fail(e); }
     };
+  }
+
+  // Never holds up the save: a failed email shows a note and that's all
+  function emailOther(id, event) {
+    S.alert(id, event).catch(() => toast("Saved, but the email to the other admin couldn't be sent.", true));
   }
 
   function qbBlock(l) {
@@ -519,25 +618,18 @@
     ].filter(Boolean).join("\n");
   }
 
-  function qbReminder(l, after) {
-    if (!l) return;
-    if (l.in_quickbooks) { toast(`${name(l)} is won and on the client list`); if (after) after(); return; }
-    const { m, close } = modal(`<p class="eyebrow">One more step</p><h2>Add them in QuickBooks</h2>
-      <p><strong>${esc(name(l))}</strong> is now on the client list for the Time Tracker and reports. QuickBooks isn't connected to the app, so add them as a customer there too. Until then they stay on your Today list as "${esc(QB_STEP)}".</p>
-      <pre class="hl-qb">${esc(qbBlock(l))}</pre>
-      <div class="btn-row"><button type="button" id="qbCopy" class="secondary">Copy for QuickBooks</button>
-        <button type="button" id="qbDone">It's in QuickBooks</button><button type="button" class="ghost" data-close>Later</button></div>`);
-    $("#qbCopy", m).onclick = () => copy(qbBlock(l));
-    $("#qbDone", m).onclick = async () => { try { await markInQb(l); close(); if (after) after(); } catch (e) { fail(e); } };
-  }
-
-  async function markInQb(l) {
-    const patch = { in_quickbooks: true };
-    if (l.next_steps === QB_STEP) { patch.next_steps = ""; patch.next_step_due = null; }
+  // Finishing one of the QuickBooks steps sets up the next one
+  async function finishStep(l) {
+    const step = l.next_steps;
+    const patch = { next_steps: "", next_step_due: null };
+    if (step === QB_STEP) { patch.in_quickbooks = true; patch.next_steps = EST_STEP; patch.next_step_due = today(); }
+    else if (step === EST_STEP) { patch.next_steps = FOLLOW_STEP; patch.next_step_due = addDays(today(), 5); }
+    const note = { [QB_STEP]: "Added in QuickBooks", [EST_STEP]: "Inspection report and estimate sent", [INVOICE_STEP]: "Estimate turned into an invoice" }[step] || (step ? "Done: " + step : "");
+    if (note) await S.addNote(l.id, note);
     await saveLead(l, patch);
-    await S.addNote(l.id, "Added in QuickBooks", "note");
     state.notes = await S.allNotes();
-    toast("Marked as in QuickBooks");
+    renderBoard();
+    return patch.next_steps;
   }
 
   // -------------------------------------------------------------------
@@ -572,15 +664,15 @@
         ${l.request ? `<div class="hl-ask"><span class="eyebrow">What they asked for</span><div>${esc(l.request)}</div></div>` : ""}
       </div>
 
-      ${l.stage === "won" ? `<div class="hl-won-box">
-        <div>${l.client_id ? `✓ On the client list as <strong>${esc(clientName || "a client")}</strong>` : `Not on the client list yet <button type="button" class="small" id="addClient">Add the client</button>`}</div>
-        <label class="check"><input type="checkbox" id="inQb" ${l.in_quickbooks ? "checked" : ""}> Added in QuickBooks</label>
-        ${l.in_quickbooks ? "" : `<button type="button" class="small secondary" id="copyQb">Copy for QuickBooks</button>`}
+      ${["scheduled", "proposal_sent", "won"].includes(l.stage) ? `<div class="hl-won-box">
+        <div>${l.client_id ? `✓ On the client list as <strong>${esc(clientName || "a client")}</strong>` : `Not on the client list yet <button type="button" class="small" id="addClient">Add to the client list</button>`}</div>
+        <div>${l.in_quickbooks ? "✓ In QuickBooks" : `Not in QuickBooks yet <button type="button" class="small secondary" id="copyQb">Copy for QuickBooks</button> <button type="button" class="small" id="qbNow">They're in QuickBooks</button>`}</div>
+        ${l.stage === "won" && l.next_steps === INVOICE_STEP ? `<div><button type="button" class="small" id="invMade">Invoice made</button></div>` : ""}
       </div>` : ""}
 
       <div class="hl-block">
         <h3>Next step</h3>
-        <div class="field"><input id="nextStep" placeholder="e.g. Call back about the site visit" value="${esc(l.next_steps || "")}"></div>
+        <div class="field"><input id="nextStep" placeholder="e.g. Call back about the inspection" value="${esc(l.next_steps || "")}"></div>
         <div class="hl-due-pick">
           ${quick.map(([lab, v]) => `<button type="button" class="hl-chip ${l.next_step_due === v ? "on" : ""}" data-due="${v}">${lab}</button>`).join("")}
           <input type="date" id="nextDue" value="${esc(l.next_step_due || "")}" aria-label="Due date">
@@ -589,7 +681,7 @@
           ${l.next_steps || l.next_step_due ? `<button type="button" class="ghost" id="clearNext">Done, clear it</button>` : ""}</div>
       </div>
 
-      ${OPEN(l) || l.stage === "won" ? `<div class="hl-block">
+      ${OPEN(l) ? `<div class="hl-block">
         <h3>Log a call</h3>
         <div class="hl-chips">${OUTCOMES.map((o) => `<button type="button" class="hl-chip" data-out="${o.key}">${esc(o.label)}</button>`).join("")}</div>
         <div class="field" style="margin-top:10px"><input id="callNote" placeholder="Note (optional): what was said, best time to call…"></div>
@@ -627,10 +719,8 @@
     };
     if ($("#clearNext", m)) $("#clearNext", m).onclick = async () => {
       try {
-        if (l.next_steps) await S.addNote(l.id, "Done: " + l.next_steps);
-        await saveLead(l, { next_steps: "", next_step_due: null });
-        state.notes = await S.allNotes(); renderBoard();
-        toast("Cleared. Add the next one when you know it."); reopen();
+        const nextOne = await finishStep(l);
+        toast(nextOne ? `Done. Next: ${nextOne}` : "Cleared. Add the next one when you know it."); reopen();
       } catch (e) { fail(e); }
     };
 
@@ -650,9 +740,11 @@
       try {
         await S.addNote(l.id, extra ? `${o.label}. ${extra}` : o.label, "call", o.key);
         const patch = {};
-        // First call on a new lead moves it to Called
-        if (colOf(l.stage).key === "new") patch.stage = "contacted";
-        if (o.move === "visit" && ["new", "called"].includes(colOf(l.stage).key)) patch.stage = "scheduled";
+        // First call on a new lead marks it Called (still in New); talking
+        // about the intake form or the inspection moves it along
+        if (l.stage === "new") patch.stage = "contacted";
+        if (o.move === "intake" && colOf(l.stage).key === "new") patch.stage = "intake_sent";
+        if (o.move === "visit" && ["new", "intake"].includes(colOf(l.stage).key)) patch.stage = "scheduled";
         if ($("#callNext", m).checked && o.next) { patch.next_steps = o.next; patch.next_step_due = addDays(today(), o.days); }
         if (Object.keys(patch).length) await saveLead(l, patch);
         state.notes = await S.allNotes();
@@ -677,16 +769,26 @@
       moveTo(id, b.dataset.move, reopen);
     }));
 
-    // Won box
-    if ($("#addClient", m)) $("#addClient", m).onclick = () => { close(); wonFlow(l); };
-    if ($("#copyQb", m)) $("#copyQb", m).onclick = () => copy(qbBlock(l));
-    if ($("#inQb", m)) $("#inQb", m).onchange = async (e) => {
-      try {
-        if (e.target.checked) await markInQb(l);
-        else await saveLead(l, { in_quickbooks: false });
-        reopen();
-      } catch (err) { fail(err); }
+    // Client list, QuickBooks and invoice
+    if ($("#addClient", m)) $("#addClient", m).onclick = () => {
+      const c = modal(`<h2>Add to the client list</h2>${clientField(l)}
+        <div class="btn-row" style="margin-top:12px"><button type="button" id="clSave">Add</button><button type="button" class="secondary" data-close>Cancel</button></div>`);
+      $("#addCl", c.m).closest("label").classList.add("hidden");
+      $("#clSave", c.m).onclick = async () => {
+        const nm = $("#clientName", c.m).value.trim();
+        if (!nm) return toast("Give the client a name", true);
+        try { await ensureClient(l, nm); await reload(); toast("Added to the client list"); openLead(id); } catch (e) { fail(e); }
+      };
     };
+    if ($("#copyQb", m)) $("#copyQb", m).onclick = () => copy(qbBlock(l));
+    if ($("#qbNow", m)) $("#qbNow", m).onclick = async () => {
+      try {
+        if (l.next_steps === QB_STEP) await finishStep(l);
+        else { await saveLead(l, { in_quickbooks: true }); await S.addNote(l.id, "Added in QuickBooks"); state.notes = await S.allNotes(); }
+        toast("Marked as in QuickBooks"); reopen();
+      } catch (e) { fail(e); }
+    };
+    if ($("#invMade", m)) $("#invMade", m).onclick = async () => { try { await finishStep(l); toast("Invoice made. Nice work."); reopen(); } catch (e) { fail(e); } };
   }
 
   // -------------------------------------------------------------------
@@ -724,6 +826,7 @@
           channel: v("#aChannel"), request: v("#aAsk"), next_steps: v("#aNext"), next_step_due: v("#aDue") || null, stage: "new",
         });
         S.notify(lead.id).catch(() => toast("Lead saved, but Slack couldn't be reached.", true));
+        emailOther(lead.id, "added");
         close();
         await reload();
         toast("Lead added");
