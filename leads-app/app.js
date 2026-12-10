@@ -61,6 +61,11 @@
   const EST_STEP = "Send the report and the QuickBooks estimate";
   const FOLLOW_STEP = "Follow up on the estimate";
   const INVOICE_STEP = "Turn the estimate into an invoice in QuickBooks";
+  // Older leads: came in more than 6 months ago and nothing is scheduled.
+  // They leave the board (nothing is deleted) and live under Older leads.
+  // Giving one a next step with a date brings it back.
+  const OLD_DAYS = 182;
+  const isOld = (l) => !l.next_step_due && String(l.lead_date || l.created_at || "").slice(0, 10) < addDays(today(), -OLD_DAYS);
   // Open leads, plus won leads that still have a step (the invoice)
   const ACTIVE = (l) => OPEN(l) || (l.stage === "won" && !!l.next_step_due);
 
@@ -115,7 +120,7 @@
   }
 
   function demoStore() {
-    const KEY = "hh-leads-app-demo-v1";
+    const KEY = "hh-leads-app-demo-v2";
     const now = Date.now();
     const day = 864e5;
     const d = (n) => isoDate(new Date(now + n * day));
@@ -135,6 +140,7 @@
           L("d4", -8, { project_name: "Agave Residence", contact_name: "Sam Agave", email: "sam@example.net", phone: "602-555-0122", channel: "text", stage: "scheduled", request: "Roses keep dying, wants a diagnosis.", next_steps: "Inspection", in_quickbooks: false, next_step_due: d(2), zone_quote: 350 }),
           L("d5", -12, { project_name: "Cholla Estate", contact_name: "Morgan Cholla", email: "morgan@example.com", phone: "480-555-0155", channel: "referral", stage: "proposal_sent", request: "Monthly oversight for a 3-acre estate.", next_steps: "Follow up on the proposal", next_step_due: d(-1) }),
           L("d6", -20, { project_name: "Palo Verde Residence", contact_name: "Alex Verde", email: "alex@example.com", phone: "480-555-0199", stage: "won", won_at: ts(-2), request: "Monthly oversight of the estate grounds.", in_quickbooks: true }),
+          L("d8", -300, { project_name: "Yucca Residence", contact_name: "Lee Yucca", phone: "480-555-0166", channel: "intake_form", stage: "intake_received", request: "Irrigation check before summer." }),
           L("d7", -25, { project_name: "Mesquite Residence", contact_name: "Robin Mesquite", phone: "602-555-0133", stage: "lost", closed_reason: "Went with someone else", request: "Lemon tree dying." }),
         ],
         notes: [
@@ -333,7 +339,8 @@
     const open = state.leads.filter(ACTIVE);
     const overdue = open.filter((l) => l.next_step_due && l.next_step_due < t);
     const dueToday = open.filter((l) => l.next_step_due === t);
-    const noStep = state.leads.filter((l) => OPEN(l) && !l.next_step_due);
+    const noStep = state.leads.filter((l) => OPEN(l) && !l.next_step_due && !isOld(l));
+    const older = state.leads.filter(isOld);
     const focus = overdue.concat(dueToday).sort(byUrgency);
     const cutoff = addDays(t, -90);
     const scrollers = Object.fromEntries($$(".hl-col-body").map((el) => [el.dataset.col, el.scrollTop]));
@@ -359,12 +366,13 @@
       <div class="hl-tools">
         <input id="search" type="search" placeholder="Search name, phone, email, address…" value="${esc(state.q)}" aria-label="Search leads">
         <label class="check small"><input type="checkbox" id="oldClosed" ${state.showOldClosed ? "checked" : ""}> Show Won and Lost older than 90 days</label>
+        <button type="button" class="secondary small" id="olderBtn">Older leads (${older.length})</button>
       </div>
 
       <nav class="hl-jump" aria-label="Go to a column">${COLUMNS.map((c) => `<button type="button" data-jump="${c.key}">${esc(c.label)}</button>`).join("")}</nav>
       <div class="hl-board" id="board">
         ${COLUMNS.map((c) => {
-          let rows = state.leads.filter((l) => c.stages.includes(l.stage) && matches(l));
+          let rows = state.leads.filter((l) => c.stages.includes(l.stage) && matches(l) && !isOld(l));
           let hidden = 0;
           if ((c.key === "won" || c.key === "lost") && !state.showOldClosed) {
             const keep = rows.filter((l) => (l.won_at || l.updated_at || "").slice(0, 10) >= cutoff || ACTIVE(l));
@@ -386,6 +394,7 @@
     if (boardScroll) $(".hl-board").scrollLeft = boardScroll;
     $("#search").oninput = (e) => { state.q = e.target.value; const pos = e.target.selectionStart; renderBoard(); const s = $("#search"); s.focus(); s.setSelectionRange(pos, pos); };
     $("#oldClosed").onchange = (e) => { state.showOldClosed = e.target.checked; renderBoard(); };
+    $("#olderBtn").onclick = () => showOlder();
     $$("[data-jump]").forEach((b) => (b.onclick = () => {
       const col = $(`.hl-col[data-col="${b.dataset.jump}"]`);
       $(".hl-board").scrollTo({ left: col.offsetLeft - $(".hl-board").offsetLeft, behavior: "smooth" });
@@ -425,6 +434,28 @@
         ${l.phone && OPEN(l) ? `<a class="hl-call" href="tel:${esc(l.phone.replace(/[^\d+]/g, ""))}" aria-label="Call ${esc(name(l))}">Call</a>` : ""}
       </div>
     </article>`;
+  }
+
+  // Older leads: everything over 6 months old with nothing scheduled
+  function showOlder() {
+    const list = state.leads.filter(isOld).sort((a, b) => String(b.lead_date || b.created_at).localeCompare(String(a.lead_date || a.created_at)));
+    const { m } = modal(`<p class="eyebrow">Off the board, not deleted</p><h2>Older leads (${list.length})</h2>
+      <p class="small muted">Leads that came in more than 6 months ago with nothing scheduled. To bring one back to the board, open it and give it a next step with a date.</p>
+      <div class="field"><input id="olderQ" type="search" placeholder="Search older leads"></div>
+      <div id="olderList"></div>
+      <div class="btn-row" style="margin-top:16px"><button type="button" class="secondary" data-close>Close</button></div>`, "wide");
+    const draw = () => {
+      const q = $("#olderQ", m).value.toLowerCase().trim();
+      const rows = list.filter((l) => !q || [name(l), l.contact_name, l.email, l.phone, l.address, l.request].join(" ").toLowerCase().includes(q));
+      $("#olderList", m).innerHTML = COLUMNS.map((c) => {
+        const r = rows.filter((l) => c.stages.includes(l.stage));
+        return r.length ? `<h3 style="margin-top:14px">${esc(c.label)} <span class="muted small">(${r.length})</span></h3><div class="hl-focus-list">${r.map((l) =>
+          `<button type="button" class="hl-focus-row" data-pick="${esc(l.id)}"><span class="hl-due later">${esc(niceDate(l.lead_date || l.created_at))}, ${esc(String(l.lead_date || l.created_at).slice(0, 4))}</span><span class="hl-focus-name">${esc(name(l))}</span><span class="hl-focus-step">${esc(l.request || l.next_steps || "")}</span><span class="hl-focus-col">${esc(SUBSTAGE[l.stage] || c.label)}</span></button>`).join("")}</div>` : "";
+      }).join("") || `<p class="muted">No older leads${q ? " match" : ""}.</p>`;
+      $$("[data-pick]", m).forEach((b) => (b.onclick = () => openLead(b.dataset.pick)));
+    };
+    $("#olderQ", m).oninput = draw;
+    draw();
   }
 
   function showNoStep(list) {
@@ -654,6 +685,7 @@
         <button type="button" class="ghost hl-x" data-close aria-label="Close">✕</button>
       </div>
 
+      ${isOld(l) ? `<p class="hl-old-note">This lead is under <strong>Older leads</strong>. Give it a next step with a date to bring it back to the board.</p>` : ""}
       <div class="hl-contact">
         ${l.contact_name ? `<div><strong>${esc(l.contact_name)}</strong>${l.company ? " · " + esc(l.company) : ""}</div>` : ""}
         <div class="btn-row">

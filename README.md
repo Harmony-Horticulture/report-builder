@@ -58,6 +58,7 @@ The **Leads** page (`leads.html`, linked from the menu for admins) keeps every n
 | **Lost** | It didn't go ahead | Asks why |
 
 - **Today:** overdue next steps first, then anything due today, with a count of open leads that have no due date.
+- **Older leads:** anything that came in more than 6 months ago with nothing scheduled leaves the board and sits under **Older leads** (nothing is deleted). Give one a next step with a date and it comes back.
 - **Next step and due date** on every lead. **Done, clear it** records the step, and finishing a QuickBooks step sets up the next one.
 - **Call log:** one tap for the outcome plus an optional note, and the next step is filled in from the outcome. Each card shows the last call, so no one calls the same person twice.
 - **Emails to each other:** when Krista adds a lead or moves one to another column, Kasey gets an email, and the other way round (from the Leads page too). The person who made the change doesn't get one. Leads the hourly check adds already come with their own alert. Function: `supabase/functions/lead-alert` (uses the same Gmail secret as report emails).
