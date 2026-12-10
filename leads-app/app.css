@@ -125,3 +125,8 @@ button.hl-stat.none { cursor: pointer; }
 }
 .hl-old-note { background: #FFF3D6; color: #7A4F00; border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; margin: 0 0 10px; }
 .hl-card-came { font-size: 0.72rem; color: var(--gray); margin-top: 2px; }
+.hl-money { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.hl-m { font-size: 0.68rem; font-weight: 600; padding: 2px 7px; border-radius: 12px; border: 1px solid var(--line); color: var(--gray); background: var(--white); }
+.hl-m.on { background: #E3F4EA; border-color: #E3F4EA; color: #006B31; }
+.hl-money-edit { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; }
+.hl-money-edit select { width: auto; padding: 6px 10px; font-size: 0.85rem; }
