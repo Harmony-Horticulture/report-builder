@@ -275,6 +275,10 @@
       async sendReport({ report, to, message, greet, part, items_for, item_count, extra }) {
         return callFunction("send-report", { report_id: report.id, to, message, greet, part, items_for, item_count, extra: !!extra, app_url: appUrl() });
       },
+      // The report's access code in its own email, separate from the link
+      async emailCode({ report, to, greet }) {
+        return callFunction("send-report", { report_id: report.id, to, greet, code_only: true, app_url: appUrl() });
+      },
       // A text sent from the person's own phone: recorded in the send history
       async logText({ report, to, message, items_for, extra }) {
         const now = new Date().toISOString();
@@ -598,6 +602,7 @@
         save();
         return { ok: true, demo: true };
       },
+      async emailCode() { return { ok: true }; },
       async logText({ report, to, message, items_for }) {
         const r = db.reports.find((x) => x.id === report.id);
         const now = new Date().toISOString();
