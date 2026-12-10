@@ -30,6 +30,44 @@
     }
   }
 
+  // Live: ask the open-report check for the files. Reports with an access
+  // code ask for it once; this browser remembers it for that report.
+  const KEY = "hh_code_" + token;
+  async function openLive(code) {
+    const saved = code || localStorage.getItem(KEY) || "";
+    const res = await fetch(S.functionUrl("open-report"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: S.anonKey() },
+      body: JSON.stringify({ token, part, code: saved }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 429) {
+      if (out.error === "wrong_code" && !code) localStorage.removeItem(KEY);
+      return askCode(out.error === "wrong_code" && code ? "That code isn't right. Please check it and try again." : out.error === "locked" ? `Too many tries. Please wait ${out.minutes || 15} minutes and try again, or contact us for help.` : "", out.error === "locked");
+    }
+    if (!res.ok || !out.json_url) return notFound();
+    if (code) { try { localStorage.setItem(KEY, code); } catch (e) { /* private browsing */ } }
+    const data = await (await fetch(out.json_url, { cache: "no-store" })).json();
+    show(data.report, (p) => p.dataUrl || "", "#", out.pdf_url ? async () => (await fetch(out.pdf_url)).blob() : null);
+  }
+  function askCode(msg, locked) {
+    actions.innerHTML = "";
+    body.innerHTML = `<div class="vmsg"><div class="vlock" aria-hidden="true">🔒</div><h1>Private report</h1>
+      <p>This report is protected. Enter the 6-digit access code Harmony Horticulture gave you.</p>
+      <form class="vcode" id="vCodeForm"><input id="vCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" aria-label="Access code" ${locked ? "disabled" : ""}><button type="submit" ${locked ? "disabled" : ""}>Open report</button></form>
+      <p class="error-text" id="vErr" role="alert">${R.esc(msg || "")}</p>
+      <p class="small muted">Don't have the code? Reply to the email or text we sent you and we'll help.</p></div>`;
+    const input = document.getElementById("vCode");
+    if (!locked) input.focus();
+    document.getElementById("vCodeForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const c = input.value.replace(/\D/g, "");
+      if (c.length !== 6) { document.getElementById("vErr").textContent = "The code has 6 digits."; return; }
+      e.submitter && (e.submitter.disabled = true);
+      try { await openLive(c); } catch (err) { console.error(err); notFound(); }
+    };
+  }
+
   (async () => {
     try {
       if (params.get("demo") && S.mode === "demo") {
@@ -42,10 +80,7 @@
         return;
       }
       if (S.mode !== "live") return notFound();
-      const res = await fetch(S.sharedFileUrl(token, "report.json", part), { cache: "no-store" });
-      if (!res.ok) return notFound();
-      const data = await res.json();
-      show(data.report, (p) => p.dataUrl || "", S.sharedFileUrl(token, "report.pdf", part), null);
+      await openLive();
     } catch (e) {
       console.error(e);
       notFound();

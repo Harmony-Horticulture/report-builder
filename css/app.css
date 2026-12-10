@@ -346,3 +346,10 @@ td.num, th.num { text-align: right; }
 /* Long names and emails wrap instead of widening the page on a phone */
 .rlist .row > div { min-width: 0; }
 .rlist .row .t, .rlist .row .m { overflow-wrap: anywhere; }
+/* Access code on the send screen */
+.code-box { border: 1px solid #E5E0DA; border-radius: 10px; padding: 12px 14px; margin: 12px 0; background: #FAFAF8; }
+.code-box label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.code-row { display: flex; gap: 12px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.code-num { font-family: Montserrat, sans-serif; font-weight: 700; font-size: 1.5rem; letter-spacing: 0.25em; color: var(--brown, #5F351B); }
+.code-notice { background: #EEF7E6; border-left: 4px solid #8AC641; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; margin: 12px 0; }
+.code-hint { font-size: 0.82rem; color: #666; margin-top: 6px; }
