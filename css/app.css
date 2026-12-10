@@ -300,7 +300,7 @@ td.num, th.num { text-align: right; }
 @media (max-width: 700px) { .visit-grid { grid-template-columns: 1fr 1fr; } .visit-grid .field:last-child { grid-column: 1 / -1; } }
 
 /* Who gets this report */
-.rec-row { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr auto; gap: 0 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.rec-row { display: grid; grid-template-columns: 1.1fr 1.3fr 1fr 1fr auto; gap: 0 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 .rec-row .rec-del { margin-top: 26px; }
 @media (max-width: 700px) { .rec-row { grid-template-columns: 1fr auto; } .rec-row .field { grid-column: 1; } .rec-row .rec-del { grid-column: 2; grid-row: 1; } }
 .assign-field input { max-width: 420px; }
@@ -314,6 +314,9 @@ td.num, th.num { text-align: right; }
 .send-who input { margin-top: 4px; }
 .sent-list { padding-left: 18px; }
 .sent-list li { margin-bottom: 6px; }
+.sent-list li { margin-bottom: 14px; }
+.sent-acts { margin-top: 6px; align-items: center; gap: 8px; }
+.sent-acts a.btn { text-decoration: none; }
 .mini-table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: .92rem; }
 .mini-table th { text-align: left; color: var(--brown); padding: 4px 12px 4px 0; width: 90px; vertical-align: top; }
 .mini-table td { padding: 4px 0; }

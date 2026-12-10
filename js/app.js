@@ -549,12 +549,13 @@
     const recs = recipientsOf(r);
     const missing = unsentAssignees(r);
     return `<div class="card"><h2>Who gets this report</h2>
-      <p class="sec-help">The client (contact email above) gets the whole report. Add anyone else here: they can get the whole report, or only the items assigned to them.</p>
+      <p class="sec-help">The client (contact email above) gets the whole report. Add anyone else here: they can get the whole report, or only the items assigned to them. Add an email, a mobile number to text it, or both.</p>
       ${recs.map((x) => {
         const n = x.gets === "mine" ? R.itemsFor(r, x.name).length : null;
         return `<div class="rec-row" data-rec="${esc(x.id)}">
           <div class="field"><label>Name</label><input data-recf="name" value="${esc(x.name || "")}" list="assigneeNames" placeholder="e.g. Stephanie Lara" autocomplete="off"></div>
           <div class="field"><label>Email</label><input data-recf="email" type="email" value="${esc(x.email || "")}" placeholder="name@example.com"></div>
+          <div class="field"><label>Mobile <span class="muted small" style="font-weight:400">(to text it)</span></label><input data-recf="phone" type="tel" inputmode="tel" value="${esc(x.phone || "")}" placeholder="480-555-0123" autocomplete="off"></div>
           <div class="field"><label>Gets</label><select data-recf="gets">
             <option value="mine" ${x.gets === "mine" ? "selected" : ""}>Only their items</option>
             <option value="all" ${x.gets !== "mine" ? "selected" : ""}>The whole report</option></select>
@@ -1091,6 +1092,7 @@
     // Same people get it as last time (each can be changed or removed)
     const prevRecs = prev && prev.content && prev.content._recipients;
     if (prevRecs && prevRecs.length && !(r.content._recipients || []).length) r.content._recipients = prevRecs.map((x) => ({ ...x, id: recId() }));
+    if (prev && prev.content && prev.content._contact_phone && !r.content._contact_phone) r.content._contact_phone = prev.content._contact_phone;
     scheduleSave(); await redraw();
   }
 
@@ -1370,24 +1372,70 @@
     const sig = R.signatureLines(r.consultant).join("\n");
     return `Subject: Property Report · ${r.property || r.client_name}\n\n${first ? `Hi ${first},` : "Hello,"}\n\nYour ${r.type_name} for ${r.property || r.client_name} is ready.\n\n${message ? message + "\n\n" : ""}[ View your report ]  (opens in your browser, with Download and Print)\n\n${sig}`;
   }
+  const validEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || "").trim());
+  const phoneDigits = (v) => String(v || "").replace(/[^\d+]/g, "");
+  const validPhone = (v) => phoneDigits(v).replace(/\D/g, "").length >= 10;
+  // The text message: short, with the link (no attachment, so it always goes through)
+  function smsBody(r, d, message) {
+    const first = String(d.name || "").trim().split(/\s+/)[0];
+    const property = r.property || r.client_name;
+    const what = d.mine
+      ? `here ${d.n === 1 ? "is the item" : `are the ${d.n || ""} items`.replace("  ", " ")} assigned to you from the ${r.type_name} for ${property}`
+      : `here is ${d.extra ? "the" : "your"} ${r.type_name} for ${property}`;
+    const from = (r.consultant && r.consultant.name) || "";
+    return `Hi${first ? " " + first : ""}, ${what}:\n${d.link}${message ? "\n\n" + message : ""}\n\n${from ? from + ", " : ""}Harmony Horticulture`;
+  }
+  // "?&body=" works in Messages on both iPhone and Android
+  const smsHref = (phone, body) => `sms:${phoneDigits(phone)}?&body=${encodeURIComponent(body)}`;
+  function sentScreen(r, done, message) {
+    const emailed = done.filter((d) => d.email);
+    const { m: m2, close: c2 } = modal(`<h2>Report ready</h2>
+      ${emailed.length ? `<p>${S.mode === "demo" ? "In demo mode nothing is emailed." : `Emailed to ${esc(emailed.map((d) => d.name || d.email).join(", "))}.`}</p>` : ""}
+      ${done.some((d) => d.phone) ? `<p><b>To text it:</b> tap <b>Text</b> next to each person. Messages opens with their link typed in; tap send there.</p>` : ""}
+      <ul class="sent-list">${done.map((d, i) => `<li><b>${esc(d.name || d.email || d.phone)}</b>: ${esc(d.what)}${d.email ? ` · emailed` : ""}
+        <div class="btn-row sent-acts">
+          ${d.phone ? `<a class="btn" data-sms="${i}" href="${esc(smsHref(d.phone, smsBody(r, d, message)))}">Text ${esc(String(d.name || "").split(" ")[0] || "them")}</a>` : ""}
+          ${navigator.share ? `<button type="button" class="secondary small" data-shr="${i}">Share link</button>` : ""}
+          <button type="button" class="secondary small" data-copy="${i}">Copy link</button>
+          <a class="small" href="${esc(d.link)}" target="_blank" rel="noopener">open what they see</a>
+        </div></li>`).join("")}</ul>
+      <div class="btn-row" style="justify-content:flex-end"><button data-ok>Done</button></div>`);
+    const texted = new Set();
+    $$("[data-sms]", m2).forEach((a) => (a.onclick = () => {
+      const d = done[+a.dataset.sms];
+      if (texted.has(d)) return;
+      texted.add(d);
+      S.logText({ report: r, to: d.phone, message, items_for: d.mine ? d.name : "", extra: d.extra }).catch(() => {});
+      a.textContent = "Texted ✓ (tap to open again)";
+    }));
+    $$("[data-shr]", m2).forEach((b) => (b.onclick = () => { const d = done[+b.dataset.shr]; navigator.share({ title: `${r.type_name} · ${r.property || r.client_name}`, text: smsBody(r, d, message).replace(d.link, "").trim(), url: d.link }).catch(() => {}); }));
+    $$("[data-copy]", m2).forEach((b) => (b.onclick = async () => {
+      const d = done[+b.dataset.copy];
+      try { await navigator.clipboard.writeText(d.link); toast("Link copied. Paste it into a text or email."); } catch { prompt("Copy this link:", d.link); }
+    }));
+    $("[data-ok]", m2).onclick = () => { c2(); renderReview(r.id); };
+  }
   function openSend(r) {
-    const recs = recipientsOf(r).filter((x) => String(x.name || x.email || "").trim());
+    const recs = recipientsOf(r).filter((x) => String(x.name || x.email || x.phone || "").trim());
     const count = (x) => (x.gets === "mine" ? R.itemsFor(r, x.name).length : null);
+    const how = (x) => [x.email ? esc(x.email) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
     const { m, close } = modal(`
       <h2>Send report</h2>
-      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report</label>
+      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report</label>
       <div class="grid2">
         <div class="field"><label for="sTo">Client email</label><input id="sTo" type="email" value="${esc(r.contact_email)}"></div>
         <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
+        <div class="field"><label for="sPhone">Client mobile <span class="muted small" style="font-weight:400">(optional, to text it)</span></label><input id="sPhone" type="tel" inputmode="tel" value="${esc(r.content._contact_phone || "")}" placeholder="480-555-0123"></div>
       </div>
       ${recs.length ? `<p class="small" style="font-weight:600;margin:4px 0">Also send to</p>
         ${recs.map((x) => {
           const n = count(x);
-          const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.email || "") && n !== 0;
+          const ok = (validEmail(x.email) || validPhone(x.phone)) && n !== 0;
           return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
-            <span><b>${esc(x.name || x.email)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}<br>
-            <span class="small muted">${x.email ? esc(x.email) : "No email yet: add it under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
+            <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}<br>
+            <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
         }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
+      <p class="hint">Anyone with an email gets it by email. Anyone with a mobile number gets a <b>Text</b> button on the next screen: it opens Messages on your phone with their link typed in, so you just tap send.</p>
       ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message (goes to everyone)" })}
       <p class="small" style="font-weight:600;margin-bottom:4px">What the client gets</p>
       <div class="email-preview" id="sPrev"></div>
@@ -1402,22 +1450,25 @@
     $("[data-send]", m).onclick = async (ev) => {
       const clientOn = $("#sClientOn", m).checked;
       const to = $("#sTo", m).value.trim();
+      const cPhone = $("#sPhone", m).value.trim();
       const extras = $$("[data-rec]", m).filter((c) => c.checked).map((c) => recs.find((x) => x.id === c.dataset.rec));
-      if (clientOn && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { $("#sErr", m).textContent = "Enter a valid client email address, or untick Client."; return; }
+      if (clientOn && to && !validEmail(to)) { $("#sErr", m).textContent = "That client email doesn't look right."; return; }
+      if (clientOn && cPhone && !validPhone(cPhone)) { $("#sErr", m).textContent = "That client mobile number doesn't look right."; return; }
+      if (clientOn && !to && !cPhone) { $("#sErr", m).textContent = "Enter the client's email or mobile number, or untick Client."; return; }
       if (!clientOn && !extras.length) { $("#sErr", m).textContent = "Tick at least one person to send to."; return; }
       const btn = ev.currentTarget;
       btn.disabled = true; btn.textContent = "Sending…";
       const message = msg.value.trim();
       const done = [];
       try {
-        if (clientOn) { r.contact_email = to; r.contact_name = $("#sName", m).value.trim(); }
+        if (clientOn) { r.contact_email = to; r.contact_name = $("#sName", m).value.trim(); if (cPhone) r.content._contact_phone = cPhone; else delete r.content._contact_phone; }
         await S.saveReport(r);
         const photos = await X.loadPhotos(r, S.photoUrl);
         // A copy to open from the email: a PDF plus the report with photos built in
         const share = async (rep, part) => {
           const pdf = await X.buildPdf(rep, photos);
           const snap = JSON.parse(JSON.stringify(rep));
-          delete snap.content._polish; delete snap.content._recipients;
+          delete snap.content._polish; delete snap.content._recipients; delete snap.content._contact_phone;
           if (snap.content._visit) { delete snap.content._visit.entry_id; delete snap.content._visit.entry_hours; }
           for (const s of snap.sections) if (s.kind === "punchlist" && snap.content[s.key]) {
             const map = await X.mapImage(snap.content[s.key].items);
@@ -1435,28 +1486,27 @@
         const whole = async () => fullLink || (fullLink = await share(r, null));
         if (clientOn) {
           const link = await whole();
-          await S.sendReport({ report: r, to, message });
-          done.push({ who: to, what: "the whole report", link });
+          if (to) await S.sendReport({ report: r, to, message });
+          done.push({ name: $("#sName", m).value.trim() || "the client", email: to, phone: cPhone, what: "the whole report", link, extra: false });
         }
         for (const x of extras) {
-          btn.textContent = `Sending to ${x.name || x.email}…`;
+          btn.textContent = `Sending to ${x.name || x.email || x.phone}…`;
+          const email = validEmail(x.email) ? x.email : "";
+          const phone = validPhone(x.phone) ? x.phone : "";
           if (x.gets === "mine") {
             const copy = R.forRecipient(r, x);
             const link = await share(copy, x.id);
-            await S.sendReport({ report: r, to: x.email, message, greet: x.name, part: x.id, items_for: x.name, item_count: R.itemsFor(r, x.name).length, extra: true });
-            done.push({ who: `${x.name} (${x.email})`, what: "their items", link });
+            const n = R.itemsFor(r, x.name).length;
+            if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, part: x.id, items_for: x.name, item_count: n, extra: true });
+            done.push({ name: x.name, email, phone, what: "their items", mine: true, n, link, extra: true });
           } else {
             const link = await whole();
-            await S.sendReport({ report: r, to: x.email, message, greet: x.name, extra: true });
-            done.push({ who: `${x.name || ""} (${x.email})`.trim(), what: "the whole report", link });
+            if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, extra: true });
+            done.push({ name: x.name, email, phone, what: "the whole report", link, extra: true });
           }
         }
         close();
-        const { m: m2, close: c2 } = modal(`<h2>Report sent</h2>
-          <p>${S.mode === "demo" ? "In demo mode nothing is emailed. These are the links each person would get:" : "The emails are on their way:"}</p>
-          <ul class="sent-list">${done.map((d) => `<li><b>${esc(d.who)}</b>: ${esc(d.what)} · <a href="${esc(d.link)}" target="_blank" rel="noopener">open what they see</a></li>`).join("")}</ul>
-          <div class="btn-row" style="justify-content:flex-end"><button data-ok>Done</button></div>`);
-        $("[data-ok]", m2).onclick = () => { c2(); renderReview(r.id); };
+        sentScreen(r, done, message);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Send Report";
         $("#sErr", m).textContent = (done.length ? `Sent to ${done.map((d) => d.who).join(", ")}, then stopped: ` : "") + S.friendlyError(e);
