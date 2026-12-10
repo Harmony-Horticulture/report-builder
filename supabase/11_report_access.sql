@@ -28,3 +28,10 @@ grant select on public.report_views to authenticated;
 -- What clients open is private: only the open-report function (and the
 -- report's author or an admin, signed in) can read these files.
 update storage.buckets set public = false where id = 'shared-reports';
+
+-- The open-report function signs in as the project's service role. This
+-- project doesn't give that role table access by default, so grant just
+-- what the function needs.
+grant select on public.reports to service_role;
+grant select, insert on public.report_views to service_role;
+grant usage on all sequences in schema public to service_role;
