@@ -211,6 +211,7 @@
           const p = it.photo ? photos.get(it.photo.id) : null;
           const name = sec.kind === "photos" ? `Photo ${n + 1}` : `Observation ${n + 1}`;
           const text = [kicker(name)];
+          if (R.tierFull(it.tier)) text.push(new d.Paragraph({ style: "HHBody", spacing: { before: 0, after: 80 }, children: [t("Priority: ", { bold: true, color: BROWN }), t(R.tierFull(it.tier), { bold: true, color: PINK })] }));
           if (sec.kind === "observations") {
             if (String(it.text || "").trim()) text.push(label("Observation:"), ...rich(it.text));
             if (String(it.recommendation || "").trim()) text.push(label("Recommendation:", { spacing: { before: 120, after: 40 } }), ...rich(it.recommendation));
@@ -494,6 +495,7 @@
           const p = it.photo ? photos.get(it.photo.id) : null;
           const tx = p ? M + PW + GAP : M, tw = p ? CW - PW - GAP : CW;
           const parts = [];
+          if (R.tierFull(it.tier)) parts.push(["Priority:", `**${R.tierFull(it.tier)}**`]);
           if (sec.kind === "observations") {
             if (String(it.text || "").trim()) parts.push(["Observation:", it.text]);
             if (String(it.recommendation || "").trim()) parts.push(["Recommendation:", it.recommendation]);

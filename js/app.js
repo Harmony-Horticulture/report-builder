@@ -632,6 +632,8 @@
                 ? textArea(`item:${s.key}:${it.id}:note`, it.note, { placeholder: "Short note about this photo", rows: 3, label: "Note" })
                 : textArea(`item:${s.key}:${it.id}:text`, it.text, { placeholder: "What you saw", rows: 3, label: "Observation" }) +
                   textArea(`item:${s.key}:${it.id}:recommendation`, it.recommendation, { placeholder: "What should be done", rows: 3, label: "Recommendation" })}
+              <div class="field prio-field"><label for="pr_${esc(it.id)}">Priority</label>
+                <select id="pr_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:tier">${[["", "No priority"], ...R.TIERS.map((t) => [t.key, `${t.label} (${t.sub})`])].map(([v, l]) => `<option value="${v}" ${v === (it.tier || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
               <div class="field assign-field"><label for="as_${esc(it.id)}">Assigned to <span class="muted small" style="font-weight:400">(who will do it)</span></label>
                 <input id="as_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:assigned" value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team, e.g. Stephanie or Landscaper" autocomplete="off"></div>
             </div>
