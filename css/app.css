@@ -353,3 +353,4 @@ td.num, th.num { text-align: right; }
 .code-num { font-family: Montserrat, sans-serif; font-weight: 700; font-size: 1.5rem; letter-spacing: 0.25em; color: var(--brown, #5F351B); }
 .code-notice { background: #EEF7E6; border-left: 4px solid #8AC641; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; margin: 12px 0; }
 .code-hint { font-size: 0.82rem; color: #666; margin-top: 6px; }
+.code-sent { color: #009344; font-weight: 600; align-self: center; }
