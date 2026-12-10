@@ -238,6 +238,7 @@
             if (String(it.recommendation || "").trim()) text.push(label("Recommendation:", { spacing: { before: 120, after: 40 } }), ...rich(it.recommendation));
           } else if (String(it.note || "").trim()) text.push(...rich(it.note));
           if (String(it.assigned || "").trim()) text.push(new d.Paragraph({ style: "HHBody", spacing: { before: 120, after: 40 }, children: [t("Assigned to: ", { bold: true, color: BROWN }), t(it.assigned)] }));
+          if (R.itemStatusLine(it)) text.push(new d.Paragraph({ style: "HHBody", spacing: { before: 60, after: 40 }, children: [t(R.itemStatusLine(it), { bold: it.status === "done", color: it.status === "done" ? GREEN : BROWN })] }));
           const last = n === items.length - 1;
           const rowBorder = last ? none : { style: d.BorderStyle.SINGLE, size: 4, color: "E2E2E2" };
           const cells = p
@@ -523,6 +524,7 @@
             if (String(it.recommendation || "").trim()) parts.push(["Recommendation:", it.recommendation]);
           } else if (String(it.note || "").trim()) parts.push([null, it.note]);
           if (String(it.assigned || "").trim()) parts.push(["Assigned to:", it.assigned]);
+          if (R.itemStatusLine(it)) parts.push([null, R.itemStatusLine(it)]);
           const textH = parts.reduce((h, [l, t]) => h + (l ? 15 : 0) + richHeight(t, tw), 0);
           let size = null;
           if (p) size = fit(p.w, p.h, PW, PH);

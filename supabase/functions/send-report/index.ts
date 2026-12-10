@@ -40,12 +40,14 @@ Deno.serve(async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra, code_only } = await req.json();
+    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra, code_only, type_name } = await req.json();
     if (part && !/^[0-9a-z-]{8,40}$/i.test(String(part))) return json({ error: "That recipient's copy wasn't found." }, 400);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return json({ error: "Enter a valid email address." }, 400);
 
     const { data: report, error } = await sb.from("reports").select("*").eq("id", report_id).single();
     if (error || !report) return json({ error: "Report not found." }, 404);
+    // A person can get a different kind of report than the client (one entry page, several layouts)
+    const typeName = String(type_name || report.type_name || "Property Report").replace(/[\r\n]+/g, " ").slice(0, 80);
     if (!code_only && !report.share_token) return json({ error: "The report wasn't prepared for sending. Please try again." }, 400);
     if (code_only && !(report.content && report.content._access_code)) return json({ error: "This report doesn't have an access code." }, 400);
 
@@ -60,7 +62,7 @@ Deno.serve(async (req) => {
     // A team member's or contractor's copy: only the items assigned to them
     const mine = !!(part && items_for);
     const n = Number(item_count) || 0;
-    const itemsLine = `${n ? `${n} ${n === 1 ? "item" : "items"}` : "The items"} from the ${report.type_name} for ${property} ${n === 1 ? "is" : "are"} assigned to you.`;
+    const itemsLine = `${n ? `${n} ${n === 1 ? "item" : "items"}` : "The items"} from the ${typeName} for ${property} ${n === 1 ? "is" : "are"} assigned to you.`;
     const sig = [cons.name, cons.title, cons.credentials, cons.email, cons.phone].filter((x: string) => x && String(x).trim());
     const locked = !!(report.content && report.content._access_code);
     const privacyUrl = `${appUrl}privacy.html`;
@@ -73,10 +75,10 @@ Deno.serve(async (req) => {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:10px;overflow:hidden;">
   <tr><td style="background:#FFFFFF;padding:24px 28px 18px;border-bottom:3px solid #8AC641;"><img src="${esc(appUrl)}assets/logo.png" width="150" alt="Harmony Horticulture" style="display:block;width:150px;height:auto;border:0;"></td></tr>
   <tr><td style="padding:30px 28px 8px;">
-    <p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${esc(report.type_name)}</p>
+    <p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${esc(typeName)}</p>
     <h1 style="margin:0 0 20px;color:#5F351B;font-size:22px;font-weight:300;letter-spacing:1px;text-transform:uppercase;">${esc(property)}</h1>
     <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${first ? `Hi ${esc(first)},` : "Hello,"}</p>
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${mine ? esc(itemsLine) : `${extra ? "The" : "Your"} ${esc(report.type_name)} for ${esc(property)} is ready.`}</p>
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${mine ? esc(itemsLine) : `${extra ? "The" : "Your"} ${esc(typeName)} for ${esc(property)} is ready.`}</p>
     ${message ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;white-space:pre-line;">${esc(message)}</p>` : ""}
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;"><tr><td style="background:#009344;border-radius:8px;">
       <a href="${esc(link)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">${mine ? "View your items" : "View your report"}</a>
@@ -88,7 +90,7 @@ Deno.serve(async (req) => {
   <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture &middot; This report is private to you. <a href="${esc(privacyUrl)}" style="color:#009344;">How we keep your reports private</a></div></td></tr>
 </table></td></tr></table></body></html>`;
 
-    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${report.type_name} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
+    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${typeName} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
 
     // Just the access code, in its own email (never with the link)
     let mail = { subject, html, text };
