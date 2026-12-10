@@ -21,6 +21,16 @@ const MAX_WRONG = 8;
 const WINDOW_MIN = 15;
 const LINK_SECONDS = 3600;
 
+// Newer Supabase projects provide the secret key as SUPABASE_SECRET_KEYS
+// ({"default": "sb_secret_..."}); older ones as SUPABASE_SERVICE_ROLE_KEY.
+function serviceKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+    if (keys && keys.default) return keys.default;
+  } catch (_) { /* fall back */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Not found." }, 404);
@@ -29,8 +39,9 @@ Deno.serve(async (req) => {
     const t = String(token || ""), p = String(part || "");
     if (!/^[0-9a-f-]{36}$/i.test(t) || (p && !/^[0-9a-z-]{8,40}$/i.test(p))) return json({ error: "not_found" }, 404);
 
-    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-    const { data: r } = await sb.from("reports").select("id, content").eq("share_token", t).maybeSingle();
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
+    const { data: r, error: re } = await sb.from("reports").select("id, content").eq("share_token", t).maybeSingle();
+    if (re) console.error("report lookup", re);
     if (!r) return json({ error: "not_found" }, 404);
 
     const want = String((r.content && r.content._access_code) || "").trim();
@@ -50,7 +61,7 @@ Deno.serve(async (req) => {
     const dir = `${t}/${p ? p + "/" : ""}`;
     const bucket = sb.storage.from("shared-reports");
     const { data: j, error: je } = await bucket.createSignedUrl(dir + "report.json", LINK_SECONDS);
-    if (je || !j) return json({ error: "not_found" }, 404);
+    if (je || !j) { console.error("signed url", je); return json({ error: "not_found" }, 404); }
     const { data: f } = await bucket.createSignedUrl(dir + "report.pdf", LINK_SECONDS);
     await sb.from("report_views").insert({ report_id: r.id, part: p, ok: true });
     return json({ json_url: j.signedUrl, pdf_url: f ? f.signedUrl : "" });
