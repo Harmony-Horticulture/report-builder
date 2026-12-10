@@ -1412,12 +1412,14 @@
     const emailed = done.filter((d) => d.email);
     const { m: m2, close: c2 } = modal(`<h2>Report ready</h2>
       ${emailed.length ? `<p>${S.mode === "demo" ? "In demo mode nothing is emailed." : `Emailed to ${esc(emailed.map((d) => d.name || d.email).join(", "))}.`}</p>` : ""}
-      ${r.content._access_code ? `<div class="notice code-notice">🔒 Access code: <b class="code-num">${esc(r.content._access_code)}</b><br><span class="small">Give it to each person once, separately from the link (call them, or use <b>Text code</b> as a separate message). Their phone remembers it after the first time.</span></div>` : ""}
+      ${r.content._access_code ? `<div class="notice code-notice">🔒 Access code: <b class="code-num">${esc(r.content._access_code)}</b><br><span class="small">Send it to each person once, separately from the link: tap <b>Email code</b> or <b>Text code</b> below, or call them. Their phone remembers it after the first time.</span></div>` : ""}
       ${done.some((d) => d.phone) ? `<p><b>To text it:</b> tap <b>Text</b> next to each person. Messages opens with their link typed in; tap send there.</p>` : ""}
-      <ul class="sent-list">${done.map((d, i) => `<li><b>${esc(d.name || d.email || d.phone)}</b>: ${esc(d.what)}${d.email ? ` · emailed` : ""}
+      <ul class="sent-list">${done.map((d, i) => `<li><b>${esc(d.name || d.email || d.phone)}</b>${d.extra ? "" : " (client)"}: ${esc(d.what)}${d.email ? ` · emailed` : ""}
+        <div class="small muted sent-to">${esc([d.email, d.phone ? `mobile ${d.phone}` : ""].filter(Boolean).join(" · "))}</div>
         <div class="btn-row sent-acts">
           ${d.phone ? `<a class="btn" data-sms="${i}" href="${esc(smsHref(d.phone, smsBody(r, d, message)))}">Text ${esc(String(d.name || "").split(" ")[0] || "them")}</a>` : ""}
           ${d.phone && r.content._access_code ? `<a class="btn secondary" href="${esc(smsHref(d.phone, `Your Harmony Horticulture report access code: ${r.content._access_code}`))}">Text code</a>` : ""}
+          ${d.email && r.content._access_code ? `<button type="button" class="secondary" data-ecode="${i}">Email code</button>` : ""}
           ${navigator.share ? `<button type="button" class="secondary small" data-shr="${i}">Share link</button>` : ""}
           <button type="button" class="secondary small" data-copy="${i}">Copy link</button>
           <a class="small" href="${esc(d.link)}" target="_blank" rel="noopener">open what they see</a>
@@ -1430,6 +1432,15 @@
       texted.add(d);
       S.logText({ report: r, to: d.phone, message, items_for: d.mine ? d.name : "", extra: d.extra }).catch(() => {});
       a.textContent = "Texted ✓ (tap to open again)";
+    }));
+    $$("[data-ecode]", m2).forEach((b) => (b.onclick = async () => {
+      const d = done[+b.dataset.ecode];
+      b.disabled = true; b.textContent = "Sending…";
+      try {
+        await S.emailCode({ report: r, to: d.email, greet: d.name === "the client" ? "" : String(d.name || "").trim().split(/\s+/)[0] });
+        b.textContent = "Code emailed ✓";
+        toast(S.mode === "demo" ? "In demo mode nothing is emailed." : `Access code emailed to ${d.email}.`);
+      } catch (e) { b.disabled = false; b.textContent = "Email code"; fail(e); }
     }));
     $$("[data-shr]", m2).forEach((b) => (b.onclick = () => { const d = done[+b.dataset.shr]; navigator.share({ title: `${r.type_name} · ${r.property || r.client_name}`, text: smsBody(r, d, message).replace(d.link, "").trim(), url: d.link }).catch(() => {}); }));
     $$("[data-copy]", m2).forEach((b) => (b.onclick = async () => {

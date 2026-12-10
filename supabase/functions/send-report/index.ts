@@ -40,13 +40,14 @@ Deno.serve(async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra } = await req.json();
+    const { report_id, to, message, app_url, greet, part, items_for, item_count, extra, code_only } = await req.json();
     if (part && !/^[0-9a-z-]{8,40}$/i.test(String(part))) return json({ error: "That recipient's copy wasn't found." }, 400);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return json({ error: "Enter a valid email address." }, 400);
 
     const { data: report, error } = await sb.from("reports").select("*").eq("id", report_id).single();
     if (error || !report) return json({ error: "Report not found." }, 404);
-    if (!report.share_token) return json({ error: "The report wasn't prepared for sending. Please try again." }, 400);
+    if (!code_only && !report.share_token) return json({ error: "The report wasn't prepared for sending. Please try again." }, 400);
+    if (code_only && !(report.content && report.content._access_code)) return json({ error: "This report doesn't have an access code." }, 400);
 
     let appUrl = Deno.env.get("APP_URL") || String(app_url || "");
     if (!/^https?:\/\//.test(appUrl)) return json({ error: "Missing app address." }, 400);
@@ -89,6 +90,33 @@ Deno.serve(async (req) => {
 
     const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${report.type_name} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
 
+    // Just the access code, in its own email (never with the link)
+    let mail = { subject, html, text };
+    if (code_only) {
+      const code = String(report.content._access_code);
+      const codeText = "Here is the 6-digit access code for your reports from Harmony Horticulture. You'll type it once when you open the report link we sent in a separate message; after that your phone or computer remembers it.";
+      mail = {
+        subject: `Your report access code · ${property}`,
+        html: `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F2F2F2;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F2F2;padding:24px 12px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#1A1A1A;">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:10px;overflow:hidden;">
+  <tr><td style="background:#FFFFFF;padding:24px 28px 18px;border-bottom:3px solid #8AC641;"><img src="${esc(appUrl)}assets/logo.png" width="150" alt="Harmony Horticulture" style="display:block;width:150px;height:auto;border:0;"></td></tr>
+  <tr><td style="padding:30px 28px 8px;">
+    <p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Report access code</p>
+    <h1 style="margin:0 0 20px;color:#5F351B;font-size:22px;font-weight:300;letter-spacing:1px;text-transform:uppercase;">${esc(property)}</h1>
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${first ? `Hi ${esc(first)},` : "Hello,"}</p>
+    <p style="margin:0 0 18px;font-size:15px;line-height:1.55;">${esc(codeText)}</p>
+    <p style="margin:0 0 22px;font-size:32px;font-weight:700;letter-spacing:8px;color:#5F351B;">${esc(code)}</p>
+    <p style="margin:0 0 22px;font-size:13px;color:#595959;line-height:1.5;">Please keep this code private. If you didn't expect it, just reply to this email.</p>
+    <p style="margin:0;font-size:14px;line-height:1.5;">${sig.map((l: string, i: number) => (i === 0 ? `<strong>${esc(l)}</strong>` : `<span style="color:#595959;">${esc(l)}</span>`)).join("<br>")}</p>
+  </td></tr>
+  <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture &middot; <a href="${esc(privacyUrl)}" style="color:#009344;">How we keep your reports private</a></div></td></tr>
+</table></td></tr></table></body></html>`,
+        text: `${first ? `Hi ${first},` : "Hello,"}\n\n${codeText}\n\nAccess code: ${code}\n\nPlease keep this code private.\n\n${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`,
+      };
+    }
+
     const pass = (Deno.env.get("GMAIL_APP_PASSWORD") || "").replace(/\s+/g, "");
     if (!pass) return json({ error: "Email isn't set up yet. Add the GMAIL_APP_PASSWORD secret in Supabase (see docs/SETUP.md)." }, 500);
     const mailbox = Deno.env.get("GMAIL_USER") || "accounting@harmonyhorticulture.com";
@@ -99,13 +127,17 @@ Deno.serve(async (req) => {
         from: { name: "Harmony Horticulture", address: mailbox },
         to,
         replyTo: replyTo || undefined, // client replies go to the consultant
-        subject, html, text,
+        ...mail,
       });
     } catch (err) {
       console.error("Gmail error", err);
       return json({ error: "Gmail didn't accept the message. Check the GMAIL_APP_PASSWORD secret in Supabase (see docs/SETUP.md)." }, 502);
     }
 
+    if (code_only) {
+      await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: user.id, sent_to: `${to} (access code)`, message: "" });
+      return json({ ok: true });
+    }
     const now = new Date().toISOString();
     const label = mine ? `${to} (${String(items_for).slice(0, 80)}'s items)` : to;
     await sb.from("report_sends").insert({ report_id: report.id, version: report.version, sent_by: user.id, sent_to: label, message: message || "" });
