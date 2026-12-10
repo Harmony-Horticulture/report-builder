@@ -12,7 +12,9 @@
   const notFound = () => {
     body.innerHTML = `<div class="vmsg"><h1>Report not found</h1><p class="muted">This link may be incomplete. Please use the full link from your email, or reply to that email and we'll send it again.</p></div>`;
   };
-  if (!/^[0-9a-f-]{36}$/i.test(token)) return notFound();
+  // A team member's or contractor's own copy (only their items)
+  const part = params.get("p") || "";
+  if (!/^[0-9a-f-]{36}$/i.test(token) || (part && !/^[0-9a-z-]{8,40}$/i.test(part))) return notFound();
 
   function show(report, photoUrl, pdfHref, pdfMake) {
     document.title = `${report.type_name} · ${report.property || report.client_name} · Harmony Horticulture`;
@@ -32,7 +34,7 @@
     try {
       if (params.get("demo") && S.mode === "demo") {
         // Demo mode: the report lives in this browser
-        const r = S.demoSharedReport(token);
+        const r = S.demoSharedReport(token, part);
         if (!r) return notFound();
         const urls = {};
         for (const s of r.sections) for (const it of ((r.content[s.key] || {}).items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
@@ -40,10 +42,10 @@
         return;
       }
       if (S.mode !== "live") return notFound();
-      const res = await fetch(S.sharedFileUrl(token, "report.json"), { cache: "no-store" });
+      const res = await fetch(S.sharedFileUrl(token, "report.json", part), { cache: "no-store" });
       if (!res.ok) return notFound();
       const data = await res.json();
-      show(data.report, (p) => p.dataUrl || "", S.sharedFileUrl(token, "report.pdf"), null);
+      show(data.report, (p) => p.dataUrl || "", S.sharedFileUrl(token, "report.pdf", part), null);
     } catch (e) {
       console.error(e);
       notFound();

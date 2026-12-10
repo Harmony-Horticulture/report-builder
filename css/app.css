@@ -292,3 +292,27 @@ td.num, th.num { text-align: right; }
 .pw-wrap { position: relative; }
 .pw-wrap input { padding-right: 64px; width: 100%; }
 .pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; padding: 5px 10px; font-size: 0.8rem; font-weight: 600; background: transparent; color: var(--green); border: 0; box-shadow: none; width: auto; }
+
+/* Site visit: arrival and departure, rounded to the quarter hour */
+.visit-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 16px; align-items: start; }
+.visit-total { font-size: 1.35rem; font-weight: 700; color: var(--brown); padding: 6px 0 2px; }
+.leave-btn { width: 100%; }
+@media (max-width: 700px) { .visit-grid { grid-template-columns: 1fr 1fr; } .visit-grid .field:last-child { grid-column: 1 / -1; } }
+
+/* Who gets this report */
+.rec-row { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr auto; gap: 0 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.rec-row .rec-del { margin-top: 26px; }
+@media (max-width: 700px) { .rec-row { grid-template-columns: 1fr auto; } .rec-row .field { grid-column: 1; } .rec-row .rec-del { grid-column: 2; grid-row: 1; } }
+.assign-field input { max-width: 420px; }
+
+/* Review: whose copy is showing; send to several people */
+.view-as { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.view-as label { font-weight: 600; }
+.view-as select { width: auto; max-width: 100%; }
+.send-who { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 10px; }
+.send-who input { margin-top: 4px; }
+.sent-list { padding-left: 18px; }
+.sent-list li { margin-bottom: 6px; }
+.mini-table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: .92rem; }
+.mini-table th { text-align: left; color: var(--brown); padding: 4px 12px 4px 0; width: 90px; vertical-align: top; }
+.mini-table td { padding: 4px 0; }
