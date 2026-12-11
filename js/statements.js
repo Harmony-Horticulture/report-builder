@@ -86,7 +86,8 @@
     $("#whoRole").textContent = "Admin";
     const q = DEMO ? "?demo" : "";
     const tt = esc(TT);
-    $("#sideNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a>
+    $("#sideNav").innerHTML = `<a class="nav-link" href="home.html${q}">All apps</a>
+      <a class="nav-link" href="dashboard.html${q}">Dashboard</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link active" href="statements.html${q}">Statement check</a>
       <a class="nav-link" href="flowers.html${q}">Flower planner</a>
@@ -94,7 +95,7 @@
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${tt}">Time tracker ↗</a>
       <a class="nav-link" href="${tt}#people">People ↗</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Home</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link active" href="statements.html${q}">Statements</a><a class="nav-link" href="index.html${q}">Reports</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link active" href="statements.html${q}">Statements</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     const out = async () => { if (sb) await sb.auth.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;
     $("#signOutBtnMobile").onclick = out;

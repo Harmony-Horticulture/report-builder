@@ -40,6 +40,15 @@ This app is separate from the Time Tracker (its own code and its own web address
 - Turn AI polish on or off, keep the dictation word list, and add or change report types and their sections without a developer (Settings, RC-08)
 - Sent reports are locked. Editing one makes a new version that has to be sent again, a PDF of every sent version is kept, and the send history shows who sent which version to whom and when (RC-25, RC-28)
 
+## Home page: all apps in one place
+
+**`home.html`** is one home page for every Harmony app: `https://harmony-horticulture.github.io/report-builder/home.html`. Sign in once (same login as everything else) and it shows a tile for each app the person's role can use:
+
+- **Everyone** (consultants, technicians, admins): Time Tracker, Reports, SOPs
+- **Admins only** (Office): Harmony Leads board, Leads list, Admin dashboard, Cash forecast, Statement check, Flower planner, Time reports, and People and access
+
+Tapping the Harmony logo in any app (Time Tracker, Reports, SOPs, Leads, Dashboard, Statement check, Flower planner, Harmony Leads) comes back here, and every menu has an **All apps** link. Hiding a tile is only for tidiness: each app and the database security rules still check the role. On a phone, open the page and Share > Add to Home Screen to get a **Harmony** icon. Try it without signing in: `home.html?demo` (admin view) or `home.html?demo=consultant`.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).

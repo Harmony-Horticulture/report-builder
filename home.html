@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5F351B">
+  <link rel="manifest" href="home.webmanifest">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Harmony">
+  <title>Harmony Horticulture Apps</title>
+  <link rel="icon" type="image/png" href="assets/favicon-light.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css?v=20261211h">
+  <link rel="stylesheet" href="css/home.css?v=20261211a">
+</head>
+<body class="home">
+  <!-- Sign in -->
+  <div id="authView" class="auth-wrap hidden">
+    <div class="auth-card">
+      <img class="logo" src="assets/logo.png" alt="Harmony Horticulture">
+      <p class="eyebrow">All our apps</p>
+      <div id="authContent"></div>
+    </div>
+  </div>
+
+  <!-- Home -->
+  <div id="appView" class="hm hidden">
+    <header class="hm-top">
+      <img class="hm-logo" src="assets/logo-reversed.png" alt="Harmony Horticulture">
+      <div class="hm-who">
+        <div><strong id="whoName"></strong> <span id="whoRole" class="hm-role"></span></div>
+        <button id="signOutBtn" type="button">Sign out</button>
+      </div>
+    </header>
+    <main class="hm-main">
+      <div id="demoBanner" class="demo-banner hidden"></div>
+      <p class="eyebrow" id="hello"></p>
+      <h1>Where to today?</h1>
+      <div id="tiles"></div>
+      <p class="small muted hm-foot">One login for every app. You see the apps your role can use; the database checks the same roles, so a link alone never opens anything you shouldn't see. Tap the Harmony logo in any app to come back here.</p>
+    </main>
+  </div>
+
+  <div id="loading" class="auth-wrap"><p class="muted">Loading…</p></div>
+
+  <script src="vendor/supabase.min.js?v=20261125a"></script>
+  <script src="js/config.js?v=20261125a"></script>
+  <script src="js/home.js?v=20261211a"></script>
+  <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
+</body>
+</html>

@@ -991,7 +991,8 @@
     $("#whoRole").textContent = "Admin";
     $("#demoBanner").classList.toggle("hidden", !DEMO);
     const q = DEMO ? "?demo" : "";
-    $("#sideNav").innerHTML = `<a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a>
+    $("#sideNav").innerHTML = `<a class="nav-link" href="home.html${q}">All apps</a>
+      <a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a>
       <a class="nav-link nav-sub" data-page="forecast" href="dashboard.html${q}#forecast">Cash forecast</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link" href="statements.html${q}">Statement check</a>
@@ -1000,7 +1001,7 @@
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${esc(TT)}">Time tracker ↗</a>
       <a class="nav-link" href="${esc(TT)}#people">People ↗</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" data-page="" href="dashboard.html${q}#">Home</a><a class="nav-link" data-page="forecast" href="dashboard.html${q}#forecast">Forecast</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="${esc(TT)}">Time</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a><a class="nav-link" data-page="forecast" href="dashboard.html${q}#forecast">Forecast</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="${esc(TT)}">Time</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     markNav();
     const out = async () => { await S.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;
