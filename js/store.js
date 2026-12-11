@@ -242,6 +242,8 @@
         return { id, path };
       },
       async photoUrl(photo) {
+        // A photo saved inside the report itself (test reports set up outside the app)
+        if (photo && /^data:image\//.test(photo.dataUrl || "")) return photo.dataUrl;
         if (!photo || !photo.path) return "";
         if (urlCache.has(photo.path)) return urlCache.get(photo.path);
         const { data, error } = await sb.storage.from("report-photos").download(photo.path);
@@ -602,6 +604,8 @@
         return { id, path };
       },
       async photoUrl(photo) {
+        // A photo saved inside the report itself (test reports set up outside the app)
+        if (photo && /^data:image\//.test(photo.dataUrl || "")) return photo.dataUrl;
         if (!photo || !photo.path) return "";
         if (urlCache.has(photo.path)) return urlCache.get(photo.path);
         const blob = await getBlob(photo.path);
