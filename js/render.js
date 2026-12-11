@@ -489,10 +489,16 @@
     const box = document.createElement("div");
     box.className = "rp-lightbox";
     box.innerHTML = `<img src="${esc(src)}" alt=""><button type="button" aria-label="Close">✕</button>`;
-    const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+    // Fit the box to what's on screen, even on a phone page that is
+    // zoomed or wider than the screen
+    const vv = window.visualViewport;
+    const fit = () => { if (vv) Object.assign(box.style, { left: vv.offsetLeft + "px", top: vv.offsetTop + "px", width: vv.width + "px", height: vv.height + "px" }); };
+    const close = () => { box.remove(); document.removeEventListener("keydown", onKey); if (vv) { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); } };
     const onKey = (e) => { if (e.key === "Escape") close(); };
     box.onclick = close;
     document.addEventListener("keydown", onKey);
+    if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+    fit();
     document.body.appendChild(box);
   }
   function openPhotoById(id) {
