@@ -456,7 +456,10 @@
   }
   const rgb = (hex) => [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
 
-  async function buildPdf(report, photos) {
+  // opts.link: the report's online address. Each photo in the PDF links to
+  // it, where the photo opens full size.
+  async function buildPdf(report, photos, opts = {}) {
+    const photoLink = (id, x, y, w, h) => { if (opts.link && id) doc.link(x, y, w, h, { url: `${opts.link}#ph=${encodeURIComponent(id)}` }); };
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
     let F = "Montserrat";
@@ -564,7 +567,8 @@
       if (sec.kind === "observations" || sec.kind === "photos") {
         const PW = sec.kind === "photos" ? 250 : 220, PH = sec.kind === "photos" ? 300 : 260, GAP = 16;
         for (const it of visibleItems(sec, c)) {
-          const all = R.photosOf(it).map((x) => photos.get(x.id)).filter(Boolean);
+          const ids = R.photosOf(it).filter((x) => photos.get(x.id)).map((x) => x.id);
+          const all = ids.map((id) => photos.get(id));
           const p = all[0] || null, rest = all.slice(1, 4);
           const tx = p ? M + PW + GAP : M, tw = p ? CW - PW - GAP : CW;
           const parts = [];
@@ -587,8 +591,8 @@
           // Start the block on a new page if it won't fit, so photos are never split
           if (y + Math.min(blockH, BOTTOM - M) > BOTTOM) newPage();
           const top = y;
-          if (p) doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", M, top, size.w, size.h, undefined, "FAST");
-          thumbs.forEach((q, i) => doc.addImage(q.x.dataUrl, /^data:image\/png/.test(q.x.dataUrl) ? "PNG" : "JPEG", M + i * (TW3 + 4), top + size.h + 4, q.s.w, q.s.h, undefined, "FAST"));
+          if (p) { doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", M, top, size.w, size.h, undefined, "FAST"); photoLink(ids[0], M, top, size.w, size.h); }
+          thumbs.forEach((q, i) => { doc.addImage(q.x.dataUrl, /^data:image\/png/.test(q.x.dataUrl) ? "PNG" : "JPEG", M + i * (TW3 + 4), top + size.h + 4, q.s.w, q.s.h, undefined, "FAST"); photoLink(ids[i + 1], M + i * (TW3 + 4), top + size.h + 4, q.s.w, q.s.h); });
           for (const [l, t] of parts) { if (l) label(l, tx); writeRich(t, tx, tw); }
           if (p && doc.getCurrentPageInfo().pageNumber === doc.getNumberOfPages() && y < top + size.full) y = top + size.full;
           y += 10;
@@ -658,7 +662,7 @@
             if (y + h > BOTTOM) { newPage(); headRow(); }
             const top = y;
             fill(PANEL); COLS.forEach((w, i) => { if (w) doc.rect(xs[i], top, w, h, "F"); });
-            if (p) doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", xs[0] + PAD, top + PAD, size.w, size.h, undefined, "FAST");
+            if (p) { doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", xs[0] + PAD, top + PAD, size.w, size.h, undefined, "FAST"); photoLink(it.photo.id, xs[0] + PAD, top + PAD, size.w, size.h); }
             y = top + PAD - 2;
             font("bold"); doc.setFontSize(7.5); color(PINK); doc.text(`#${compact ? run : nums.get(it.id)}`, xs[1] + PAD, y + 7); y += 11;
             if (taskH) writeRich(task, xs[1] + PAD, tw, SZ + 0.5, LEAD);

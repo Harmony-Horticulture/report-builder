@@ -1846,7 +1846,7 @@
         const photos = await X.loadPhotos(r, S.photoUrl);
         // A copy to open from the email: a PDF plus the report with photos built in
         const share = async (rep, part) => {
-          const pdf = await X.buildPdf(rep, photos);
+          const pdf = await X.buildPdf(rep, photos, { link: await S.shareLink(r, part) });
           const snap = JSON.parse(JSON.stringify(rep));
           delete snap.content._polish; delete snap.content._recipients; delete snap.content._contact_phone; delete snap.content._access_code;
           if (snap.content._visit) { delete snap.content._visit.entry_id; delete snap.content._visit.entry_hours; }
