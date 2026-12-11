@@ -4,7 +4,7 @@
 // the saved copy is only used with no connection. Lead data from
 // Supabase is never stored here.
 // =====================================================================
-const CACHE = "hh-leads-app-v7";
+const CACHE = "hh-leads-app-v8";
 const SHELL = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
   "../css/app.css", "../js/config.js", "../vendor/supabase.min.js",

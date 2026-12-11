@@ -93,8 +93,7 @@
       <a class="nav-link" href="flowers.html${q}">Flower planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
       <a class="nav-link" href="sops.html${q}">SOPs</a>
-      <a class="nav-link" href="${tt}">Time tracker ↗</a>
-      <a class="nav-link" href="${tt}#people">People ↗</a>`;
+      <a class="nav-link" href="${tt}">Time Tracker</a>`;
     $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link active" href="statements.html${q}">Statements</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     const out = async () => { if (sb) await sb.auth.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;

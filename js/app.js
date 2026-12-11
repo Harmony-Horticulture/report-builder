@@ -166,10 +166,11 @@
     // Link over to the Time Tracker, for every role
     const tt = esc((window.HH_CONFIG && window.HH_CONFIG.TIME_TRACKER_URL) || "https://harmony-horticulture.github.io/time-tracker/");
     // Leads page (admins; the database only shows others the leads assigned to them)
-    const leadsLink = isAdmin() ? `<a class="nav-link" href="dashboard.html">Admin dashboard</a><a class="nav-link" href="leads.html">Leads</a><a class="nav-link" href="leads-app/">Harmony Leads board</a><a class="nav-link" href="statements.html">Statement check</a><a class="nav-link" href="flowers.html">Flower planner</a>` : "";
+    // Everything else (dashboard, statement check, flower planner, people) is on the home page (All apps)
+    const leadsLink = isAdmin() ? `<a class="nav-link" href="leads-app/">Leads</a>` : "";
     // SOP library, for every role
     const sopsLink = `<a class="nav-link" href="sops.html${S.mode === "demo" ? "?demo" : ""}">SOPs</a>`;
-    $("#sideNav").innerHTML += `<div class="nav-label">Apps</div><a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a>${leadsLink}${sopsLink}<a class="nav-link" href="${tt}">Time tracker ↗</a>${isAdmin() ? `<a class="nav-link" href="${tt}#people">People ↗</a>` : ""}`;
+    $("#sideNav").innerHTML += `<div class="nav-label">Apps</div><a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a><a class="nav-link" href="${tt}">Time Tracker</a>${sopsLink}${leadsLink}`;
     // Phone menu: the field tools first (the rest go under More)
     const btn = (n) => `<button type="button" data-route="${n.route}">${n.route === "new" ? "New" : n.label}</button>`;
     const first = items.filter((n) => ["dashboard", "new"].includes(n.route));

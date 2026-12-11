@@ -69,6 +69,7 @@ input[type="checkbox"] { width: auto; }
 .sidebar {
   width: 250px; flex-shrink: 0; background: var(--sidebar); color: var(--white);
   display: flex; flex-direction: column; padding: 24px 14px; position: sticky; top: 0; height: 100vh;
+  overflow-y: auto; /* a long menu scrolls inside the green instead of running past it */
 }
 .sidebar .logo { width: 160px; margin: 4px auto 28px; display: block; }
 .sidebar nav button {
