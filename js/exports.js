@@ -90,9 +90,18 @@
   }
 
   // The punch list overview map as an image (null if off, no pins or offline)
-  async function mapImage(items, saved) {
+  // "- **Prune the olive** · Priority 1 · Approve: Krista · Due 1/15/27" for each item still waiting
+  function awaitingLines(report) {
+    const seen = new Set();
+    return [...R.approvalItems(report).values()]
+      .filter((it) => !it.owner_decision && String(it.text || it.note || "").trim() && !seen.has(R.approvalKey(it)) && seen.add(R.approvalKey(it)))
+      .map((it) => `- **${String(it.text || it.note).split("\n")[0].replace(/\*\*/g, "").replace(/^\s*[-•*]\s+/, "").trim()}**` +
+        [R.tierShort(it.tier), `Approve: ${it.approver || "Owner"}`, it.due ? `Due ${R.dueLabel(it)}` : "", it.carried ? `Waiting since ${R.shortDate(it.carried)}` : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))
+      .join("\n");
+  }
+  async function mapImage(items, saved, by) {
     if (saved) { const size = await imageSize(saved); return { dataUrl: saved, w: size.w, h: size.h }; }
-    const m = R.overviewMap(items);
+    const m = R.overviewMap(items, undefined, undefined, by);
     if (!m) return null;
     try {
       const res = await fetch(m.url);
@@ -267,7 +276,7 @@
           ...(b.type === "li" ? { numbering: { reference: "hh-bullets", level: 0 } } : {}), children: b.runs.map((r) => t(r.text, { bold: r.bold || o.bold, size: o.size || 17, color: o.color })) }));
         const maxW = Math.floor((COLS[0] - 180) / PX), maxH = 90;
         children.push(new d.Paragraph({ style: "HHBody", children: [t(R.punchCounts(c.items), { size: 17, color: GRAY })] }));
-        const map = await mapImage(c.items, c.mapImage);
+        const map = await mapImage(c.items, c.mapImage, (report.content || {})._punchSort);
         if (map) {
           children.push(new d.Paragraph({ keepNext: true, spacing: { after: 40 }, children: [new d.ImageRun({ type: /^data:image\/png/.test(map.dataUrl) ? "png" : "jpg", data: dataUrlToBytes(map.dataUrl),
             transformation: { width: Math.round(CONTENT_W / PX), height: Math.round((CONTENT_W / PX) * map.h / map.w) },
@@ -278,8 +287,8 @@
             t("● ", { size: 15, color: "F3A33A" }), t("In progress   ", { size: 15, color: GRAY }),
             t("● ", { size: 15, color: GREEN }), t("Complete", { size: 15, color: GRAY })] }));
         }
-        const nums = R.numberPunch(c.items);
-        for (const g of R.groupPunch(c.items)) {
+        const nums = R.numberPunch(c.items, (report.content || {})._punchSort);
+        for (const g of R.groupPunch(c.items, (report.content || {})._punchSort)) {
           children.push(kicker(g.title));
           const head = new d.TableRow({ tableHeader: true, cantSplit: true, children: ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].map((h, i) =>
             new d.TableCell({ width: { size: COLS[i], type: d.WidthType.DXA }, shading: shade(BROWN), margins: pad,
@@ -322,7 +331,6 @@
             if (i === 0) cells.push(new d.TableCell({ rowSpan: g.items.length, width: { size: TW, type: d.WidthType.DXA }, shading: shade(PANEL), margins: cellPad,
               children: [
                 new d.Paragraph({ style: "HHBody", spacing: { after: 0 }, children: [t(g.label, { bold: true, color: BROWN })] }),
-                new d.Paragraph({ style: "HHBody", spacing: { after: 0 }, children: [t(g.sub, { size: 17, color: GRAY })] }),
               ] }));
             const body = rich(it.text);
             cells.push(new d.TableCell({ width: { size: CONTENT_W - TW, type: d.WidthType.DXA }, shading: shade(PANEL), margins: { top: 100, bottom: 40, left: 160, right: 160 }, children: body }));
@@ -331,6 +339,13 @@
         }
         children.push(new d.Table({ width: { size: CONTENT_W, type: d.WidthType.DXA }, columnWidths: [TW, CONTENT_W - TW], layout: d.TableLayoutType.FIXED, borders: gapBorders, rows }));
       }
+    }
+
+    // Items awaiting the owner's approval, as a list at the end
+    const waitText = awaitingLines(report);
+    if (waitText) {
+      children.push(new d.Paragraph({ heading: d.HeadingLevel.HEADING_1, children: [t("Items awaiting approval")] }));
+      children.push(...rich(waitText));
     }
 
     // Signature box (RC-04)
@@ -556,7 +571,7 @@
         };
         const cellLines = (text, w) => { font("normal"); doc.setFontSize(SZ); return doc.splitTextToSize(String(text || ""), w - 2 * PAD); };
         font("normal"); doc.setFontSize(9); color(GRAY); doc.text(R.punchCounts(c.items), M, y + 8); y += 16;
-        const map = await mapImage(c.items, c.mapImage);
+        const map = await mapImage(c.items, c.mapImage, (report.content || {})._punchSort);
         if (map) {
           // Shrink the map to fit the rest of this page when that keeps it a useful size
           let mh = CW * map.h / map.w;
@@ -570,8 +585,8 @@
           part("Pin numbers match the item numbers below."); part("Open", "E8644A"); part("In progress", "F3A33A"); part("Complete", GREEN);
           y += 18;
         }
-        const nums = R.numberPunch(c.items);
-        for (const g of R.groupPunch(c.items)) {
+        const nums = R.numberPunch(c.items, (report.content || {})._punchSort);
+        for (const g of R.groupPunch(c.items, (report.content || {})._punchSort)) {
           ensure(70);
           font("bold"); doc.setFontSize(9); color(PINK); doc.text(g.title.toUpperCase(), M, y + 9, { charSpace: 0.4 }); y += 15;
           headRow();
@@ -630,7 +645,6 @@
             fill(PANEL); doc.rect(M, y, TW, h, "F"); doc.rect(M + TW + 2, y, CW - TW - 2, h, "F");
             if (i === 0) {
               font("bold"); doc.setFontSize(10); color(BROWN); doc.text(g.label, M + PAD, y + 16);
-              font("normal"); doc.setFontSize(8); color(GRAY); doc.text(g.sub, M + PAD, y + 27);
             }
             const save = y; y += PAD - 2;
             writeRich(it.text, M + TW + 2 + PAD, CW - TW - 2 - 2 * PAD);
@@ -638,6 +652,17 @@
           });
         }
       }
+    }
+
+    const waitText = awaitingLines(report);
+    if (waitText) {
+      y += 18; ensure(70);
+      font("light"); doc.setFontSize(15); color(BROWN);
+      doc.text("ITEMS AWAITING APPROVAL", M, y + 14, { charSpace: 0.6 });
+      y += 22;
+      doc.setDrawColor(...rgb(LEAF)); doc.setLineWidth(1.5); doc.line(M, y, M + CW, y);
+      y += 12;
+      writeRich(waitText, M, CW);
     }
 
     const sig = R.signatureLines(report.consultant);

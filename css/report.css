@@ -92,3 +92,17 @@
 .rp-prio-future { background: #8AC641; color: #2b1a0d; }
 .rp-itemstatus { color: #5F351B; font-weight: 600; }
 .rp-itemstatus.is-done { color: #009344; }
+
+/* Owner approval on a sent report (client portal and shared links) */
+.rp-approve { margin: 8px 0 2px; padding: 8px 10px; border-radius: 8px; font-size: 0.85rem; line-height: 1.4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rp-approve.is-ok { background: #E3F3E8; color: #00702F; border-left: 4px solid #009344; }
+.rp-approve.is-no { background: #FDEAF2; color: #8A1D52; border-left: 4px solid #F065A5; }
+.rp-approve.is-wait { background: #F6F2EE; color: #5F351B; border-left: 4px solid #8AC641; font-style: italic; }
+.rp-approve.is-ask { background: #FFF8E6; border-left: 4px solid #F065A5; color: #5F351B; font-weight: 600; }
+.rp-approve button { font: 600 0.85rem Montserrat, Arial, sans-serif; border-radius: 8px; padding: 8px 14px; min-height: 38px; cursor: pointer; margin: 0; }
+.rp-approve-yes { background: #009344; color: #fff; border: 0; }
+.rp-approve-no { background: #fff; color: #8A1D52; border: 1.5px solid #F065A5; }
+.rp-approve-undo { background: transparent; color: #009344; border: 0; text-decoration: underline; padding: 4px 6px !important; min-height: 0 !important; }
+.rp-approve-note { width: 100%; font-weight: 400; font-style: italic; }
+.vportal { max-width: 816px; margin: 14px auto 0; text-align: center; font-size: 0.9rem; }
+.vportal a { color: #009344; font-weight: 600; }

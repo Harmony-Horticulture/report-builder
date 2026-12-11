@@ -370,3 +370,19 @@ td.num, th.num { text-align: right; }
 /* The Harmony logo in every app opens the home page with all the apps (home.html) */
 a.home-link { display: block; line-height: 0; }
 .topbar a.home-link { display: inline-block; }
+
+/* Punch list: sort by date seen or by priority */
+.punch-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.punch-sort button { margin: 0; min-height: 34px; padding: 6px 12px; }
+.punch-sort button[aria-pressed="true"] { pointer-events: none; }
+.appr-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; padding: 8px 12px 8px 8px; border-radius: 8px; background: #FFFFFF; color: #3A3A3A; border: 1.5px solid #CFCAC4; margin: 0; min-height: 42px; width: 100%; }
+.appr-toggle .box { width: 20px; height: 20px; border-radius: 5px; border: 2px solid #9C948B; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; color: #FFFFFF; background: #FFFFFF; }
+.appr-toggle.on { background: #FDEAF2; color: #8A1D52; border-color: #F065A5; }
+.appr-toggle.on .box { background: #F065A5; border-color: #F065A5; }
+.hint.appr-approved { color: #00702F; font-weight: 600; }
+.hint.appr-declined { color: #8A1D52; font-weight: 600; }
+.approvals-list .row { align-items: flex-start; }
+.approvals-list .tag { font-size: 0.78rem; font-weight: 600; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+.approvals-list .tag.wait { background: #FFF8E6; color: #5F351B; }
+.approvals-list .tag.ok { background: #E3F3E8; color: #00702F; }
+.approvals-list .tag.no { background: #FDEAF2; color: #8A1D52; }

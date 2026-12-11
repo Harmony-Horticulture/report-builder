@@ -64,7 +64,10 @@ Deno.serve(async (req) => {
     if (je || !j) { console.error("signed url", je); return json({ error: "not_found" }, 404); }
     const { data: f } = await bucket.createSignedUrl(dir + "report.pdf", LINK_SECONDS);
     await sb.from("report_views").insert({ report_id: r.id, part: p, ok: true });
-    return json({ json_url: j.signedUrl, pdf_url: f ? f.signedUrl : "" });
+    // The owner's answers on items that need approval (client portal), so the
+    // landscaper and the team see them on their copies too
+    const { data: ap } = await sb.from("report_approvals").select("item_id, decision, decided_name, decided_at").eq("report_id", r.id);
+    return json({ json_url: j.signedUrl, pdf_url: f ? f.signedUrl : "", approvals: ap || [] });
   } catch (e) {
     console.error(e);
     return json({ error: "error" }, 500);
