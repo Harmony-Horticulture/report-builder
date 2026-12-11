@@ -4,12 +4,13 @@
 // saved copy is only used when there is no connection.
 // Supabase (logins, reports, photos) is never stored here.
 // =====================================================================
-const CACHE = "hh-reports-v51";
+const CACHE = "hh-reports-v52";
 const SHELL = [
   "./", "index.html", "css/app.css", "css/report.css",
   "js/config.js", "js/demo-clients.js", "js/store.js", "js/render.js", "js/exports.js", "js/sample-data.js", "js/geo.js", "js/app.js", "js/bottomnav.js",
   "leads.html", "css/leads.css", "js/leads.js", "lead-report.html", "css/lead-report.css", "js/lead-report.js",
   "home.html", "css/home.css", "js/home.js", "home.webmanifest",
+  "portal.html", "css/portal.css", "js/portal.js",
   "dashboard.html", "css/dashboard.css", "js/dashboard.js",
   "sops.html", "css/sops.css", "js/sops.js", "js/sop-doc.js",
   "statements.html", "css/statements.css", "js/statements.js", "js/statement-match.js", "js/xlsx-lite.js",

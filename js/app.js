@@ -14,7 +14,7 @@
   const state = {
     me: null, clients: [], types: [], settings: { ai_polish_enabled: false, dictation_terms: [] },
     people: [], report: null, saveTimer: null, saving: null, dirty: false, filters: {},
-    punchOpen: new Set(), punchHideDone: false, viewAs: "",
+    punchOpen: new Set(), punchHideDone: false, viewAs: "", owner: { client: null, approvers: [], approvals: [] },
   };
   const isAdmin = () => state.me && state.me.role === "admin";
 
@@ -150,6 +150,7 @@
     { route: "profile", label: "Profile" },
     { route: "team", label: "Team", admin: true },
     { route: "clients", label: "Clients", admin: true },
+    { route: "logins", label: "Client logins", admin: true },
     { route: "settings", label: "Settings", admin: true },
   ];
   function renderShell() {
@@ -197,6 +198,7 @@
       if (route === "profile") { setActive("profile"); return renderProfile(false); }
       if (route === "team" && isAdmin()) { setActive("team"); return await renderTeam(); }
       if (route === "clients" && isAdmin()) { setActive("clients"); return await renderClients(); }
+      if (route === "logins" && isAdmin()) { setActive("logins"); return await renderClientLogins(); }
       if (route === "settings" && isAdmin()) { setActive("settings"); return await renderSettings(); }
       setActive("dashboard");
       return await renderDashboard();
@@ -379,7 +381,10 @@
     if (r.status === "sent") return renderReview(id);
     r.content = r.content || {};
     for (const s of r.sections) if (!r.content[s.key]) r.content[s.key] = s.kind === "notes" ? { text: "" } : { items: [] };
+    state.owner = { client: null, approvers: [], approvals: [] };
+    const changed = await loadOwner(r).catch(() => false);
     await drawEditor();
+    if (changed) scheduleSave();
   }
 
   async function drawEditor() {
@@ -652,7 +657,7 @@
                 : textArea(`item:${s.key}:${it.id}:text`, it.text, { placeholder: "What you saw", rows: 3, label: "Observation" }) +
                   textArea(`item:${s.key}:${it.id}:recommendation`, it.recommendation, { placeholder: "What should be done", rows: 3, label: "Recommendation" })}
               <div class="field prio-field"><label for="pr_${esc(it.id)}">Priority</label>
-                <select id="pr_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:tier">${[["", "No priority"], ...R.TIERS.map((t) => [t.key, `${t.label} (${t.sub})`])].map(([v, l]) => `<option value="${v}" ${v === (it.tier || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+                <select id="pr_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:tier">${[["", "No priority"], ...R.TIERS.map((t) => [t.key, t.label])].map(([v, l]) => `<option value="${v}" ${v === (it.tier || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
               <div class="field assign-field"><label for="as_${esc(it.id)}">Assigned to <span class="muted small" style="font-weight:400">(who will do it)</span></label>
                 <input id="as_${esc(it.id)}" data-path="item:${esc(s.key)}:${esc(it.id)}:assigned" value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team, e.g. Stephanie or Landscaper" autocomplete="off"></div>
             </div>
@@ -669,7 +674,7 @@
         const items = (c.items || []).filter((i) => (i.tier || "p1") === t.key);
         // Priority 1, 2 and Future always show; Priority 3 to 5 once something is added there
         if (!items.length && !["p1", "p2", "future"].includes(t.key)) continue;
-        inner += `<div class="tier-label">${esc(t.label)} · ${esc(t.sub)}</div>`;
+        inner += `<div class="tier-label">${esc(t.label)}</div>`;
         inner += items.map((it, i) => `
           <div class="prio-row">
             <select data-tier data-sec="${esc(s.key)}" data-id="${esc(it.id)}" aria-label="Priority">${R.TIERS.map((x) => `<option value="${x.key}" ${x.key === t.key ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
@@ -717,6 +722,64 @@
     const typing = document.activeElement && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
     if (!typing && $(`[data-pid="${CSS.escape(it.id)}"]`)) await redraw();
   }
+  // Review screen: every item that needs the owner's approval and where it stands
+  function approvalCard(r) {
+    const items = [];
+    const seen = new Set();
+    for (const s of r.sections || []) for (const it of ((r.content || {})[s.key] || {}).items || []) {
+      if (it.approval !== "yes" || seen.has(R.approvalKey(it))) continue;
+      seen.add(R.approvalKey(it)); items.push(it);
+    }
+    if (!items.length) return "";
+    const tag = (it) => {
+      const a = it.owner_decision;
+      if (it.status === "done") return `<span class="tag ok">Complete</span>`;
+      if (!a) return `<span class="tag wait">Waiting${it.carried ? ` since ${esc(R.shortDate(it.carried))}` : ""}</span>`;
+      return `<span class="tag ${a.decision === "approved" ? "ok" : "no"}">${a.decision === "approved" ? "Approved" : "Declined"}${a.decided_at ? ` ${esc(new Date(a.decided_at).toLocaleDateString())}` : ""}</span>`;
+    };
+    const logins = state.owner.approvers.filter((a) => a.active !== false);
+    return `<div class="card" style="margin-top:20px"><h2>Owner approval</h2>
+      <p class="small muted">${logins.length ? `${esc(logins.map((a) => a.full_name || a.email).join(", "))} can approve these in the client portal. Answers show here, and the consultant gets an email.` : `${esc(r.client_name || "This client")} has no client login yet${isAdmin() ? ". Add one under Admin > Client logins" : ". Ask an admin to add one"} so they can approve online.`}</p>
+      <div class="rlist approvals-list">${items.map((it) => `<div class="row"><div><div class="t">${esc(String(it.text || it.note || "").split("\n")[0].replace(/\*\*/g, ""))}</div>
+        <div class="m">${esc([R.tierShort(it.tier), it.approver ? `Approve: ${it.approver}` : "", it.due ? `Due ${R.dueLabel(it)}` : "", it.owner_decision && it.owner_decision.note ? `“${it.owner_decision.note}”` : ""].filter(Boolean).join(" · "))}</div></div>${tag(it)}</div>`).join("")}</div></div>`;
+  }
+
+  // Owner approval: who can approve for this client (their client portal
+  // logins, then the contact person), and the answers they've given.
+  // Answers follow an item when it's carried over to the next report.
+  function approverOptions(r, it) {
+    const names = state.owner.approvers.filter((a) => a.active !== false).map((a) => a.full_name || a.email);
+    if (r.contact_name) names.push(r.contact_name);
+    if (it && it.approver) names.push(it.approver);
+    return [["", "Owner (not chosen)"], ...[...new Set(names.filter(Boolean))].map((n) => [n, n])];
+  }
+  async function loadOwner(r) {
+    if (!r.client_id || S.mode === "demo") { state.owner = { client: r.client_id, approvers: [], approvals: [] }; return false; }
+    if (state.owner.client !== r.client_id) {
+      const [approvers, approvals] = await Promise.all([S.clientApprovers(r.client_id).catch(() => []), S.clientApprovals(r.client_id).catch(() => [])]);
+      state.owner = { client: r.client_id, approvers, approvals };
+    }
+    // Copy each answer onto the item, so Word, PDF and the "Items awaiting
+    // approval" list leave answered items off
+    const by = new Map(state.owner.approvals.map((a) => [a.item_id, a]));
+    let changed = false;
+    for (const s of r.sections || []) for (const it of ((r.content || {})[s.key] || {}).items || []) {
+      if (it.approval !== "yes") continue;
+      const a = by.get(R.approvalKey(it));
+      const want = a ? { decision: a.decision, decided_name: a.decided_name, decided_at: a.decided_at, note: a.note || "" } : undefined;
+      if (JSON.stringify(want) !== JSON.stringify(it.owner_decision)) { if (want) it.owner_decision = want; else delete it.owner_decision; changed = true; }
+    }
+    return changed;
+  }
+
+  // Completed: who did it and when (filled in with your name and today, and can be changed)
+  function stampDone(it) {
+    if (!it) return;
+    if (it.status === "done") {
+      if (!it.done_by) it.done_by = (state.me && state.me.full_name) || "";
+      if (!it.done_on) it.done_on = todayIso();
+    } else { delete it.done_by; delete it.done_on; }
+  }
   const locNote = (loc) => (loc.src === "photo" ? "(from the photo)" : loc.acc ? `(within about ${loc.acc} m)` : "");
   function punchEditor(s, c, urls) {
     const r = state.report;
@@ -724,13 +787,25 @@
     const items = c.items || [];
     const k = esc(s.key);
     const hide = state.punchHideDone;
+    // Sorted by date seen (the default) or by priority, then due date
+    const byPrio = r.content._punchSort === "priority";
     const groups = [];
-    for (const it of items) {
-      let g = groups.find((x) => x.date === (it.date || ""));
-      if (!g) groups.push((g = { date: it.date || "", items: [] }));
-      g.items.push(it);
+    if (byPrio) {
+      const due = (it) => it.due || "9999-12-31";
+      for (const it of items.slice().sort((a, b) => R.tierRank(a.tier) - R.tierRank(b.tier) || due(a).localeCompare(due(b)))) {
+        const rank = R.tierRank(it.tier);
+        let g = groups.find((x) => x.rank === rank);
+        if (!g) groups.push((g = { rank, title: R.tierShort(it.tier) || "No priority set", items: [] }));
+        g.items.push(it);
+      }
+    } else {
+      for (const it of items) {
+        let g = groups.find((x) => x.date === (it.date || ""));
+        if (!g) groups.push((g = { date: it.date || "", items: [] }));
+        g.items.push(it);
+      }
+      groups.sort((a, b) => (a.date ? (b.date ? a.date.localeCompare(b.date) : -1) : 1));
     }
-    groups.sort((a, b) => (a.date ? (b.date ? a.date.localeCompare(b.date) : -1) : 1));
     const opt = (list, v) => list.map(([val, l]) => `<option value="${esc(val)}" ${val === (v || "") ? "selected" : ""}>${esc(l)}</option>`).join("");
     const TIER_OPTS = [["", "No priority"], ...R.TIERS.map((t) => [t.key, t.label])];
     const STATUS_OPTS = R.STATUSES.map((x) => [x.key, x.label]);
@@ -742,11 +817,14 @@
           <button type="button" class="secondary small" data-carry data-sec="${k}">${entry ? "Bring over open items from last time" : "Bring over open items from last punch list"}</button>
           ${done ? `<button type="button" class="ghost small" data-hidedone>${hide ? `Show ${done} complete` : `Hide ${done} complete`}</button>` : ""}
         </div>
+        ${items.length > 1 ? `<div class="seg punch-sort" role="group" aria-label="Sort items"><span class="small muted">Sort by</span>
+          <button type="button" class="small ${byPrio ? "secondary" : ""}" data-psort="date" aria-pressed="${!byPrio}">${entry ? "Date seen" : "Inspection date"}</button>
+          <button type="button" class="small ${byPrio ? "" : "secondary"}" data-psort="priority" aria-pressed="${byPrio}">Priority</button></div>` : ""}
         ${items.length ? `<p class="small muted" style="margin:6px 0 0">${esc(R.punchCounts(items))}</p>` : ""}
       </div>`;
     for (const g of groups) {
       const shown = g.items.filter((it) => !(hide && it.status === "done"));
-      html += `<div class="tier-label">${esc(g.date ? `${entry ? "Seen" : "Inspection"} ${R.niceDate(g.date)}` : "No date")} · ${g.items.length} item${g.items.length === 1 ? "" : "s"}</div>`;
+      html += `<div class="tier-label">${esc(byPrio ? g.title : g.date ? `${entry ? "Seen" : "Inspection"} ${R.niceDate(g.date)}` : "No date")} · ${g.items.length} item${g.items.length === 1 ? "" : "s"}</div>`;
       html += shown.map((it) => {
         const i = g.items.indexOf(it);
         const id = esc(it.id);
@@ -755,10 +833,8 @@
           <summary>
             <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}</span>
             <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || "New item")}</span>
-              <span class="ps-meta">${esc([R.tierShort(it.tier), it.assigned, it.due ? `Due ${R.shortDate(it.due)}` : "", it.approval === "yes" ? "Approval needed" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
-            ${entry
-              ? `<button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark done"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>`
-              : `<button type="button" class="ps-status" data-cycle data-sec="${k}" data-id="${id}" title="Tap to change status">${esc(R.statusLabel(st))}</button>`}
+              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.approval === "yes" ? "Approval needed" : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
+            <button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark complete"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>
           </summary>
           <div class="punch-body">
             <div class="photo-box small-box">
@@ -783,12 +859,17 @@
                 <div class="field"><label>Status</label><select data-path="item:${k}:${id}:status" data-redraw>${opt(STATUS_OPTS, st)}</select></div>
                 <div class="field"><label>Assigned to</label><input data-path="item:${k}:${id}:assigned" data-redraw value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team" autocomplete="off"></div>
                 <div class="field"><label>Due date</label><input type="date" data-path="item:${k}:${id}:due" data-redraw value="${esc(it.due || "")}"></div>
-                <div class="field"><label>Approval</label><select data-path="item:${k}:${id}:approval" data-redraw>${opt([["no", "Not needed"], ["yes", "Needed"]], it.approval || "no")}</select></div>
+                <div class="field"><label>Owner approval</label><button type="button" class="appr-toggle ${it.approval === "yes" ? "on" : ""}" data-appr data-sec="${k}" data-id="${id}" aria-pressed="${it.approval === "yes"}"><span class="box" aria-hidden="true">${it.approval === "yes" ? "✓" : ""}</span>Approval required</button></div>
+                ${it.approval === "yes" ? `<div class="field"><label>Who approves</label><select data-path="item:${k}:${id}:approver" data-redraw>${opt(approverOptions(r, it), it.approver || "")}</select>
+                  ${it.owner_decision ? `<div class="hint appr-${esc(it.owner_decision.decision)}">${it.owner_decision.decision === "approved" ? "✓ Approved" : "✕ Declined"}${it.owner_decision.decided_name ? ` by ${esc(it.owner_decision.decided_name)}` : ""}${it.owner_decision.decided_at ? ` on ${esc(new Date(it.owner_decision.decided_at).toLocaleDateString())}` : ""}${it.owner_decision.note ? `: “${esc(it.owner_decision.note)}”` : ""}</div>`
+                    : state.owner.approvers.length ? `<div class="hint">Shows in their client portal until they answer.</div>` : `<div class="hint">${esc(r.client_name || "This client")} has no client login yet${isAdmin() ? ": add one under Admin > Client logins" : ". Ask an admin to add one"} so they can approve online.</div>`}</div>` : ""}
                 <div class="field"><label>${entry ? "Date seen" : "Inspection date"}</label><input type="date" data-path="item:${k}:${id}:date" data-redraw value="${esc(it.date || "")}"></div>
+                ${st === "done" ? `<div class="field"><label>Completed by</label><input data-path="item:${k}:${id}:done_by" data-redraw value="${esc(it.done_by || "")}" list="assigneeNames" placeholder="Who did it" autocomplete="off"></div>
+                <div class="field"><label>Completed on</label><input type="date" data-path="item:${k}:${id}:done_on" data-redraw value="${esc(it.done_on || "")}"></div>` : ""}
               </div>
               <div class="item-tools" style="justify-content:flex-end">
-                <button type="button" data-move="-1" data-bydate data-sec="${k}" data-id="${id}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-                <button type="button" data-move="1" data-bydate data-sec="${k}" data-id="${id}" ${i === g.items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                ${byPrio ? "" : `<button type="button" data-move="-1" data-bydate data-sec="${k}" data-id="${id}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                <button type="button" data-move="1" data-bydate data-sec="${k}" data-id="${id}" ${i === g.items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>`}
                 <button type="button" data-remove data-sec="${k}" data-id="${id}" aria-label="Remove">✕</button>
               </div>
             </div>
@@ -803,7 +884,7 @@
 
   // Copy the open (not complete) items from this client's last punch list.
   // Photos are copied into this report so each report keeps its own.
-  async function carryOver(secKey) {
+  async function carryOver(secKey, quiet) {
     const r = state.report;
     if (!r.client_name) { toast("Pick the client first.", true); return; }
     const list = (await S.listReports())
@@ -811,7 +892,7 @@
       .sort((a, b) => ((b.report_date || "") + b.updated_at).localeCompare((a.report_date || "") + a.updated_at));
     const earlier = list.filter((x) => !r.report_date || (x.report_date || "") <= r.report_date);
     const last = earlier[0] || list[0];
-    if (!last) { toast(`No earlier ${R.isEntry(r) ? "report with open items" : r.type_name} for ${r.client_name} yet.`, true); return; }
+    if (!last) { if (!quiet) toast(`No earlier ${R.isEntry(r) ? "report with open items" : r.type_name} for ${r.client_name} yet.`, true); return; }
     const prev = await S.getReport(last.id);
     const mine = sectionItems(secKey);
     const have = new Set(mine.map((i) => i.from).filter(Boolean));
@@ -825,8 +906,9 @@
       }
     }
     const listName = R.isEntry(r) ? "report" : "punch list";
-    if (!open.length) { toast(`Everything on the ${R.niceDate(prev.report_date)} ${listName} is complete or already here.`); return; }
-    if (!(await confirmBox("Bring over open items?", `${open.length} item${open.length === 1 ? " is" : "s are"} still open or in progress on the ${R.niceDate(prev.report_date)} ${listName}. They'll be added here with their photos, priority, assigned to and status, marked as carried over.`, "Bring them over"))) return;
+    if (!open.length) { if (!quiet) toast(`Everything on the ${R.niceDate(prev.report_date)} ${listName} is complete or already here.`); return; }
+    const waiting = open.filter((it) => it.approval === "yes" && !it.owner_decision).length;
+    if (!(await confirmBox("Bring over open items?", `${open.length} item${open.length === 1 ? " is" : "s are"} still open or in progress on the ${R.niceDate(prev.report_date)} ${listName}${waiting ? `, including ${waiting} still waiting for the owner's approval` : ""}. They'll be added here with their photos, priority, assigned to, approval and status, marked as carried over.`, "Bring them over"))) return;
     toast(`Bringing over ${open.length} item${open.length === 1 ? "" : "s"}…`);
     for (const it of open) {
       let photo = null;
@@ -846,6 +928,7 @@
 
   async function redraw() {
     const y = window.scrollY;
+    if (state.report && state.report.client_id !== state.owner.client) { try { if (await loadOwner(state.report)) scheduleSave(); } catch (e) { /* approvals are extra */ } }
     await drawEditor();
     window.scrollTo(0, y);
   }
@@ -881,7 +964,12 @@
       // Punch list: the collapsed row follows the task text; other fields redraw when done
       const pi = el.closest(".punch-item");
       if (pi && /:text$/.test(el.dataset.path)) el.oninput = () => { setPath(r, el.dataset.path, el.value); scheduleSave(); $(".ps-text", pi).textContent = firstLine(el.value) || "New item"; };
-      if (el.dataset.redraw !== undefined) el.onchange = async () => { setPath(r, el.dataset.path, el.value); scheduleSave(); await redraw(); };
+      if (el.dataset.redraw !== undefined) el.onchange = async () => {
+        setPath(r, el.dataset.path, el.value);
+        const m = /^item:([^:]+):([^:]+):status$/.exec(el.dataset.path);
+        if (m) stampDone(sectionItems(m[1]).find((x) => x.id === m[2]));
+        scheduleSave(); await redraw();
+      };
     });
     $$(".punch-item").forEach((d) => (d.ontoggle = () => { if (d.open) state.punchOpen.add(d.dataset.pid); else state.punchOpen.delete(d.dataset.pid); }));
     $$("[data-cycle]").forEach((b) => (b.onclick = async (e) => {
@@ -895,6 +983,17 @@
       e.preventDefault(); e.stopPropagation();
       const it = sectionItems(b.dataset.sec).find((x) => x.id === b.dataset.id);
       it.status = it.status === "done" ? "open" : "done";
+      stampDone(it);
+      scheduleSave(); await redraw();
+    }));
+    $$("[data-appr]").forEach((b) => (b.onclick = async () => {
+      const it = sectionItems(b.dataset.sec).find((x) => x.id === b.dataset.id);
+      if (it.approval === "yes") { it.approval = "no"; delete it.approver; }
+      else { it.approval = "yes"; if (!it.approver) it.approver = (approverOptions(r, it)[1] || ["", ""])[0]; }
+      scheduleSave(); await redraw();
+    }));
+    $$("[data-psort]").forEach((b) => (b.onclick = async () => {
+      if (b.dataset.psort === "priority") r.content._punchSort = "priority"; else delete r.content._punchSort;
       scheduleSave(); await redraw();
     }));
     $$("[data-lochere]").forEach((b) => (b.onclick = async () => {
@@ -1127,6 +1226,10 @@
     // A client who needs an access code keeps the same one on every report
     if (prev && prev.content && prev.content._access_code && !r.content._access_code) r.content._access_code = prev.content._access_code;
     scheduleSave(); await redraw();
+    // Open items (and anything still waiting on the owner's approval) keep
+    // coming forward month to month: offer them right away on a new report
+    const punch = (r.sections || []).find((x) => x.kind === "punchlist");
+    if (punch && prev && !(r.content[punch.key].items || []).length) { try { await carryOver(punch.key, true); } catch (e) { /* the button is still there */ } }
   }
 
   // Shrink phone photos so files stay small enough to email (RC-14)
@@ -1278,11 +1381,14 @@
     const r = await S.getReport(id);
     state.report = r;
     if (r.status === "draft") { r.status = "review"; await S.saveReport(r); }
+    // Owner answers given in the client portal (saved onto a report that isn't sent yet)
+    state.owner = { client: null, approvers: [], approvals: [] };
+    try { if ((await loadOwner(r)) && r.status !== "sent") await S.saveReport(r); } catch (e) { /* approvals are extra */ }
     const urls = {};
     for (const s of r.sections) for (const it of ((r.content[s.key] || {}).items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
     const sends = await S.listSends(r.id);
     const views = r.status === "sent" || r.share_token ? await S.listViews(r.id) : [];
-    const partName = (p) => (p ? ((recipientsOf(r).find((x) => x.id === p) || {}).name || "a team copy") + "'s copy" : "the whole report");
+    const partName = (p) => (p === "portal" ? "the client portal" : p ? ((recipientsOf(r).find((x) => x.id === p) || {}).name || "a team copy") + "'s copy" : "the whole report");
     const polished = r.content._polish && Object.keys(r.content._polish).length;
     const sent = r.status === "sent";
     // See (and download) the copy a team member or the landscaper gets
@@ -1318,6 +1424,7 @@
         ${r.share_token ? `<button type="button" class="ghost small" id="linksOff">Turn off links</button>` : ""}</p>
         ${views.length ? `<p class="small" style="font-weight:600;margin:10px 0 4px">Opened</p>${views.map((v) => `<div class="small" style="padding:5px 0;border-top:1px solid var(--line)">${v.ok ? "Opened" : "<span style=\"color:#A3123A\">Wrong access code</span>"} · ${esc(partName(v.part))} · ${esc(new Date(v.opened_at).toLocaleString())}</div>`).join("")}` : `<p class="small muted">Not opened yet.</p>`}
       </div>` : ""}
+      ${approvalCard(r)}
       ${sends.length ? `<div class="card" style="margin-top:20px"><h2>Send history</h2>${sends.map((s) => `<div class="small" style="padding:6px 0;border-top:1px solid var(--line)">Version ${s.version} sent to <b>${esc(s.sent_to)}</b> on ${esc(new Date(s.sent_at).toLocaleString())}${s.sent_by_name ? ` by ${esc(s.sent_by_name)}` : ""}</div>`).join("")}</div>` : ""}`;
 
     $("#editBtn").onclick = async () => {
@@ -1328,6 +1435,7 @@
       }
       location.hash = "#/report/" + r.id;
     };
+    if (state.owner.approvals.length) R.addApprovals($(".preview-wrap"), shown, state.owner.approvals, false);
     $("#docxBtn").onclick = () => exportFile(shown, "docx");
     $("#pdfBtn").onclick = () => exportFile(shown, "pdf");
     const va = $("#viewAs");
@@ -1569,7 +1677,7 @@
           delete snap.content._polish; delete snap.content._recipients; delete snap.content._contact_phone; delete snap.content._access_code;
           if (snap.content._visit) { delete snap.content._visit.entry_id; delete snap.content._visit.entry_hours; }
           for (const s of snap.sections) if (s.kind === "punchlist" && snap.content[s.key]) {
-            const map = await X.mapImage(snap.content[s.key].items);
+            const map = await X.mapImage(snap.content[s.key].items, null, snap.content._punchSort);
             if (map) snap.content[s.key].mapImage = map.dataUrl;
           }
           for (const s of snap.sections) for (const it of ((snap.content[s.key] || {}).items || [])) {
@@ -1756,6 +1864,70 @@
     };
   }
 
+  // =====================================================================
+  // Client logins (admin): who can sign in to the client portal, see that
+  // client's sent reports and approve items
+  // =====================================================================
+  async function renderClientLogins() {
+    let logins = [];
+    try { logins = await S.listClientLogins(); } catch (e) { fail(new Error("Client logins aren't set up yet: run supabase/14_client_portal.sql in Supabase.")); }
+    const byId = new Map(state.clients.map((c) => [c.id, c]));
+    const portal = S.appUrl() + "portal.html";
+    const ago = (t) => (t ? new Date(t).toLocaleDateString() : "Not yet");
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Admin</p><h1>Client logins</h1></div></div>
+      <div class="card">
+        <h2>Give a client a login</h2>
+        <p class="small muted">They get a branded email with a button to sign in (no password). In the portal they see every report sent to that client, newest first, download the PDFs, and approve or decline items marked <b>Approval required</b>. They never see drafts, other clients or team copies. Add the same email to more than one client if one person owns several properties.</p>
+        <div class="grid4">
+          <div class="field"><label for="clClient">Client</label><input id="clClient" list="clClientList" placeholder="Type the client name" autocomplete="off">
+            <datalist id="clClientList">${state.clients.filter((c) => c.active !== false && !/^Admin - /.test(c.name)).map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div>
+          <div class="field"><label for="clName">Their name</label><input id="clName" placeholder="e.g. Jane Smith"></div>
+          <div class="field"><label for="clEmail">Their email</label><input id="clEmail" type="email"></div>
+          <div class="field" style="padding-top:28px"><button type="button" id="clSend" style="width:100%">Send invitation</button></div>
+        </div>
+        <p class="small">The portal: <a href="${esc(portal)}" target="_blank" rel="noopener">${esc(portal)}</a></p>
+      </div>
+      <div class="card"><h2>Who has a login <span class="small muted">(${logins.length})</span></h2>
+        ${logins.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Email</th><th>Client</th><th>Last visit</th><th>Access</th><th></th></tr></thead>
+        <tbody>${logins.map((x) => `<tr>
+          <td>${esc(x.full_name || "")}</td><td>${esc(x.email)}</td><td>${esc((byId.get(x.client_id) || {}).name || "")}</td>
+          <td>${esc(ago(x.last_seen_at))}</td>
+          <td><label class="small"><input type="checkbox" data-clactive="${esc(x.id)}" ${x.active ? "checked" : ""}> On</label></td>
+          <td><button type="button" class="ghost small" data-clresend="${esc(x.id)}" ${x.active ? "" : "disabled"}>Send link again</button></td></tr>`).join("")}</tbody>
+        </table></div>` : `<p class="small muted">No client logins yet.</p>`}
+      </div>`;
+    const pick = () => state.clients.find((c) => c.name.toLowerCase() === $("#clClient").value.trim().toLowerCase());
+    $("#clClient").onchange = () => {
+      const c = pick();
+      if (!c) return;
+      if (!$("#clName").value.trim()) $("#clName").value = c.contact_name || "";
+      if (!$("#clEmail").value.trim()) $("#clEmail").value = firstEmail(c.contact_email);
+    };
+    $("#clSend").onclick = async () => {
+      const c = pick();
+      const email = $("#clEmail").value.trim(), full_name = $("#clName").value.trim();
+      if (!c) { toast("Pick a client from the list.", true); return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Enter a valid email.", true); return; }
+      const b = $("#clSend"); b.disabled = true; b.textContent = "Sending…";
+      try {
+        await S.inviteClient({ client_id: c.id, email, full_name });
+        toast(S.mode === "demo" ? `${full_name || email} added (demo mode skips the email).` : `Invitation sent to ${email}.`);
+        await renderClientLogins();
+      } catch (e) { fail(e); b.disabled = false; b.textContent = "Send invitation"; }
+    };
+    $$("[data-clactive]").forEach((cb) => (cb.onchange = async () => {
+      try { await S.updateClientLogin(+cb.dataset.clactive, { active: cb.checked }); toast(cb.checked ? "Access turned on." : "Access turned off. They can't see any reports now."); await renderClientLogins(); } catch (e) { fail(e); }
+    }));
+    $$("[data-clresend]").forEach((b) => (b.onclick = async () => {
+      const x = logins.find((y) => String(y.id) === b.dataset.clresend);
+      b.disabled = true;
+      try { await S.inviteClient({ client_id: x.client_id, email: x.email, full_name: x.full_name }); toast(`Sign-in link sent to ${x.email}.`); } catch (e) { fail(e); }
+      b.disabled = false;
+    }));
+  }
+
   async function renderTeam() {
     const [people, invites] = await Promise.all([S.listPeople(), S.listInvitations()]);
     $("#view").innerHTML = `
@@ -1888,7 +2060,11 @@
   async function boot() {
     try {
       const me = await S.getCurrentProfile();
-      if (!me) { state.me = null; renderSignIn(); return; }
+      if (!me) {
+        // A client's sign-in link lands here: clients go to their portal
+        if (S.mode === "live" && (await S.hasSession())) { location.replace("portal.html"); return; }
+        state.me = null; renderSignIn(); return;
+      }
       if (!me.active) { await S.signOut(); renderSignIn("Your access has been turned off. Ask an admin."); return; }
       if (me.needs_password) { renderSetPassword(); return; }
       state.me = me;

@@ -49,6 +49,12 @@
     if (code) { try { localStorage.setItem(KEY, code); } catch (e) { /* private browsing */ } }
     const data = await (await fetch(out.json_url, { cache: "no-store" })).json();
     show(data.report, (p) => p.dataUrl || "", "#", out.pdf_url ? async () => (await fetch(out.pdf_url)).blob() : null);
+    // Items that need the owner's approval: the answer, or "waiting". Owners
+    // approve in the client portal; the link to it is under the report.
+    if (R.approvalItems(data.report).size) {
+      R.addApprovals(body, data.report, out.approvals || [], false);
+      if (!part) body.insertAdjacentHTML("beforeend", `<p class="vportal no-print">To approve or decline items, <a href="portal.html">sign in to your Harmony Horticulture reports</a>.</p>`);
+    }
   }
   function askCode(msg, locked) {
     actions.innerHTML = "";

@@ -4,13 +4,15 @@
 // (preview) and by view.html (what the client opens).
 // =====================================================================
 (function () {
+  // Priority is how important an item is. When it has to happen is its own
+  // Due date, so the priority names carry no timing words.
   const TIERS = [
-    { key: "p1", label: "Priority 1", sub: "Immediate" },
-    { key: "p2", label: "Priority 2", sub: "Near term" },
-    { key: "p3", label: "Priority 3", sub: "Next few months" },
-    { key: "p4", label: "Priority 4", sub: "This year" },
-    { key: "p5", label: "Priority 5", sub: "When time allows" },
-    { key: "future", label: "Future / ongoing", sub: "Plan ahead" },
+    { key: "p1", label: "Priority 1", sub: "" },
+    { key: "p2", label: "Priority 2", sub: "" },
+    { key: "p3", label: "Priority 3", sub: "" },
+    { key: "p4", label: "Priority 4", sub: "" },
+    { key: "p5", label: "Priority 5", sub: "" },
+    { key: "future", label: "Future / ongoing", sub: "" },
   ];
 
   function esc(s) {
@@ -87,8 +89,8 @@
   ];
   const statusLabel = (k) => (STATUSES.find((x) => x.key === k) || STATUSES[0]).label;
   const tierShort = (k) => { const t = TIERS.find((x) => x.key === k); return t ? t.label : ""; };
-  // "Priority 1 (Immediate)" for a photo or observation
-  const tierFull = (k) => { const t = TIERS.find((x) => x.key === k); return t ? `${t.label} (${t.sub})` : ""; };
+  // "Priority 1" for a photo or observation
+  const tierFull = (k) => { const t = TIERS.find((x) => x.key === k); return t ? t.label : ""; };
   function shortDate(iso) {
     if (!iso) return "";
     const [y, m, d] = iso.split("-").map(Number);
@@ -101,8 +103,22 @@
     return shortDate(it.due) + (it.due < today && (it.status || "open") !== "done" ? " (overdue)" : "");
   }
   const punchVisible = (items) => (items || []).filter((i) => i.photo || String(i.text || i.note || "").trim());
-  function groupPunch(items) {
+  // by: "date" (default) groups by inspection date; "priority" groups by
+  // priority (Priority 1 first), each sorted by due date
+  const tierRank = (k) => { const i = TIERS.findIndex((x) => x.key === k); return i < 0 ? TIERS.length : i; };
+  const dueRank = (it) => it.due || "9999-12-31";
+  function groupPunch(items, by) {
     const groups = [];
+    if (by === "priority") {
+      const list = punchVisible(items).slice().sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || dueRank(a).localeCompare(dueRank(b)) || String(a.date || "").localeCompare(String(b.date || "")));
+      for (const it of list) {
+        const key = tierRank(it.tier);
+        let g = groups.find((x) => x.rank === key);
+        if (!g) groups.push((g = { rank: key, date: "", items: [], title: tierShort(it.tier) || "No priority set" }));
+        g.items.push(it);
+      }
+      return groups;
+    }
     for (const it of punchVisible(items)) {
       const key = it.date || "";
       let g = groups.find((x) => x.date === key);
@@ -123,20 +139,24 @@
     for (const s of STATUSES) if (n(s.key)) parts.push(`${n(s.key)} ${s.label.toLowerCase()}`);
     return parts.join(" · ");
   }
+  // "Completed by Robbie on 12/11/26"
+  const completedLine = (it) => ["Completed", it.done_by ? `by ${it.done_by}` : "", it.done_on ? `on ${shortDate(it.done_on)}` : ""].filter(Boolean).join(" ");
   // The small notes under a punch item's task (approval, carried over)
   function punchTags(it) {
     const tags = [];
-    if (it.approval === "yes") tags.push("Approval needed");
+    if (it.approval === "yes" && it.owner_decision) tags.push(`${it.owner_decision.decision === "approved" ? "Approved" : "Declined"}${it.owner_decision.decided_name ? ` by ${it.owner_decision.decided_name}` : ""}${it.owner_decision.decided_at ? ` on ${shortDate(String(it.owner_decision.decided_at).slice(0, 10))}` : ""}`);
+    else if (it.approval === "yes") tags.push(it.approver ? `Approval needed from ${it.approver}` : "Approval needed");
     if (it.carried) tags.push(`Carried over from ${shortDate(it.carried)}`);
+    if (it.status === "done" && (it.done_by || it.done_on)) tags.push(completedLine(it));
     return tags;
   }
 
   // Punch list items in the order the report shows them, numbered 1, 2, 3...
   // The numbers match the pins on the overview map.
-  function numberPunch(items) {
+  function numberPunch(items, by) {
     const nums = new Map();
     let n = 0;
-    for (const g of groupPunch(items)) for (const it of g.items) nums.set(it.id, ++n);
+    for (const g of groupPunch(items, by)) for (const it of g.items) nums.set(it.id, ++n);
     return nums;
   }
   const PIN_COLORS = { open: "e8644a", progress: "f3a33a", done: "009344" };
@@ -145,10 +165,10 @@
   // The map key is saved by an admin in Settings (Mapbox public token)
   let mapToken = "";
   const setMapToken = (t) => { mapToken = String(t || "").trim(); };
-  function overviewMap(items, w = 680, h = 360) {
+  function overviewMap(items, w = 680, h = 360, by) {
     const token = mapToken;
     if (!token) return null;
-    const nums = numberPunch(items);
+    const nums = numberPunch(items, by);
     let pts = punchVisible(items).filter((i) => i.loc && isFinite(i.loc.lat) && isFinite(i.loc.lng)).map((i) => ({ n: nums.get(i.id), lat: +i.loc.lat, lng: +i.loc.lng, st: i.status || "open" }));
     if (!pts.length) return null;
     const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
@@ -270,7 +290,7 @@
     const sections = [];
     const noteSecs = (type.sections || []).filter((s) => s.kind === "notes");
     const clone = (x) => JSON.parse(JSON.stringify(x));
-    const extra = (it) => ({ assigned: it.assigned || "", due: it.due || "", status: it.status || "open", loc: it.loc, approval: it.approval, carried: it.carried });
+    const extra = (it) => ({ assigned: it.assigned || "", due: it.due || "", status: it.status || "open", loc: it.loc, approval: it.approval, approver: it.approver, owner_decision: it.owner_decision, from: it.from, carried: it.carried, done_by: it.done_by, done_on: it.done_on });
     let holdsItems = false;
     for (const s of type.sections || []) {
       const sec = { ...s };
@@ -306,7 +326,7 @@
   function itemStatusLine(it) {
     const out = [];
     if (it.due && (it.status || "open") !== "done") out.push(`Due ${dueLabel(it)}`);
-    if (it.status === "done") out.push("Complete");
+    if (it.status === "done") out.push(it.done_by || it.done_on ? completedLine(it) : "Complete");
     else if (it.status === "progress") out.push("In progress");
     return out.join(" · ");
   }
@@ -335,7 +355,7 @@
           const text = sec.kind === "photos" ? it.note : it.text;
           if (!it.photo && !String(text || "").trim() && !String(it.recommendation || "").trim()) continue;
           const url = it.photo ? photoUrl(it.photo) : "";
-          body += `<div class="rp-obs ${url ? "" : "no-photo"}">`;
+          body += `<div class="rp-obs ${url ? "" : "no-photo"}" data-item="${esc(it.id)}">`;
           if (url) body += `<div class="rp-photo"><img src="${esc(url)}" alt=""></div>`;
           body += `<div class="rp-obs-text">`;
           if (tierFull(it.tier)) body += `<p class="rp-prio rp-prio-${esc(it.tier)}">${esc(tierFull(it.tier))}</p>`;
@@ -353,16 +373,17 @@
       if (sec.kind === "punchlist") {
         body += `<p class="rp-count">${esc(punchCounts(c.items))}</p>`;
         // A sent report carries its map as a picture, so the client's link needs no map key
-        const map = c.mapImage ? { url: c.mapImage } : overviewMap(c.items);
+        const map = c.mapImage ? { url: c.mapImage } : overviewMap(c.items, 680, 360, content._punchSort);
         if (map) body += `<figure class="rp-map-fig"><img src="${esc(map.url)}" alt="Map of the property with numbered pins for the punch list items" onerror="this.parentNode.style.display='none'">
           <figcaption>Pin numbers match the item numbers below. <span class="pin-key"><i style="background:#e8644a"></i>Open <i style="background:#f3a33a"></i>In progress <i style="background:#009344"></i>Complete</span></figcaption></figure>`;
-        const nums = numberPunch(c.items);
-        for (const g of groupPunch(c.items)) {
+        const by = content._punchSort;
+        const nums = numberPunch(c.items, by);
+        for (const g of groupPunch(c.items, by)) {
           body += `<h3 class="rp-h3">${esc(g.title)}</h3><table class="rp-table rp-punch"><thead><tr><th>Photo</th><th>Item</th><th>Priority</th><th>Assigned</th><th>Due</th><th>Status</th></tr></thead><tbody>`;
           for (const it of g.items) {
             const url = it.photo ? photoUrl(it.photo) : "";
             const tags = punchTags(it);
-            body += `<tr class="st-${esc(it.status || "open")}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}</td>
+            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}</td>
               <td><span class="rp-num">${nums.get(it.id)}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(it.text)}</div>` : ""}${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}${mapUrl(it.loc) ? `<a class="rp-tag rp-map" href="${esc(mapUrl(it.loc))}" target="_blank" rel="noopener">📍 View on map</a>` : ""}</td>
               <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Assigned">${esc(it.assigned || "")}</td><td data-label="Due" class="${/overdue/.test(dueLabel(it)) ? "rp-overdue" : ""}">${esc(dueLabel(it))}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
           }
@@ -373,7 +394,7 @@
         body += `<table class="rp-table"><thead><tr><th>Priority</th><th>What needs to happen</th></tr></thead><tbody>`;
         for (const g of groupPriorities(c.items)) {
           g.items.forEach((it, i) => {
-            body += `<tr>${i === 0 ? `<td class="rp-tier" rowspan="${g.items.length}"><strong>${esc(g.label)}</strong><br><span>${esc(g.sub)}</span></td>` : ""}<td><div class="rp-rich">${richHtml(it.text)}</div></td></tr>`;
+            body += `<tr>${i === 0 ? `<td class="rp-tier" rowspan="${g.items.length}"><strong>${esc(g.label)}</strong></td>` : ""}<td><div class="rp-rich">${richHtml(it.text)}</div></td></tr>`;
           });
         }
         body += `</tbody></table>`;
@@ -393,10 +414,70 @@
           ${head.map(([k, v]) => `<tr><th>${esc(k)}:</th><td>${esc(v)}</td></tr>`).join("")}
         </tbody></table>
         ${body || `<p class="rp-empty">Nothing added yet.</p>`}
+        ${awaitingHtml(r)}
         ${sig.length ? `<div class="rp-sig"><p class="rp-label">Prepared by:</p>${sig.map((l, i) => `<div class="${i === 0 ? "rp-sig-name" : ""}">${esc(l)}</div>`).join("")}</div>` : ""}
         <footer class="rp-foot">Harmony Horticulture</footer>
       </article>`;
   }
 
-  window.Report = { TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent };
+  // Owner approval on a sent report. Items marked "Approval: Needed" get a
+  // box under them: the answer when there is one, buttons for the owner
+  // (canDecide) and "Waiting for the owner's approval" for everyone else.
+  // approvals: [{ item_id, decision, decided_name, decided_at }]
+  // An item keeps one approval key across months: carried-over items keep
+  // the key of the item they came from, so an answer follows the item.
+  const approvalKey = (it) => it.from || it.id;
+  function approvalItems(r) {
+    const out = new Map();
+    for (const s of r.sections || []) for (const it of ((r.content || {})[s.key] || {}).items || []) if (it.approval === "yes" && it.status !== "done") out.set(it.id, it);
+    return out;
+  }
+  // Still waiting: needs approval, not complete, and no answer yet
+  const awaiting = (r, approvals) => {
+    const by = new Map((approvals || []).map((a) => [a.item_id, a]));
+    return [...approvalItems(r).values()].filter((it) => !it.owner_decision && !by.has(approvalKey(it)));
+  };
+  function approvalBoxHtml(it, a, canDecide) {
+    const when = a && a.decided_at ? new Date(a.decided_at).toLocaleDateString() : "";
+    const key = esc(approvalKey(it));
+    if (a && a.decision) {
+      const ok = a.decision === "approved";
+      return `<div class="rp-approve ${ok ? "is-ok" : "is-no"}"><b>${ok ? "✓ Approved" : "✕ Declined"}</b>${a.decided_name ? ` by ${esc(a.decided_name)}` : ""}${when ? ` on ${esc(when)}` : ""}${a.note ? `<div class="rp-approve-note">“${esc(a.note)}”</div>` : ""}${canDecide ? ` <button type="button" class="rp-approve-undo no-print" data-undo="${key}">Change</button>` : ""}</div>`;
+    }
+    const who = it.approver ? esc(it.approver) : "the owner";
+    if (!canDecide) return `<div class="rp-approve is-wait">Waiting for approval from ${who}</div>`;
+    return `<div class="rp-approve is-ask no-print"><span>Your approval is needed</span>
+      <button type="button" class="rp-approve-yes" data-yes="${key}">Approve</button>
+      <button type="button" class="rp-approve-no" data-no="${key}">Decline</button></div>`;
+  }
+  // Puts the approval boxes on a shown report and updates "Items awaiting
+  // approval" at the bottom (answered items drop off that list)
+  function addApprovals(root, r, approvals, canDecide) {
+    const items = approvalItems(r);
+    const by = new Map((approvals || []).map((a) => [a.item_id, a]));
+    root.querySelectorAll("[data-item]").forEach((el) => {
+      const it = items.get(el.dataset.item);
+      if (!it) return;
+      const host = el.querySelector(".rp-obs-text") || el.children[1] || el;
+      const old = host.querySelector(".rp-approve");
+      if (old) old.remove();
+      host.insertAdjacentHTML("beforeend", approvalBoxHtml(it, by.get(approvalKey(it)) || it.owner_decision, canDecide));
+    });
+    root.querySelectorAll("[data-await]").forEach((row) => { row.hidden = by.has(row.dataset.await); });
+    const sec = root.querySelector(".rp-awaiting");
+    if (sec) sec.hidden = ![...sec.querySelectorAll("[data-await]")].some((x) => !x.hidden);
+    return items;
+  }
+  // "Items awaiting approval" at the bottom of the report
+  function awaitingHtml(r) {
+    const list = [...approvalItems(r).values()].filter((it) => !it.owner_decision && String(it.text || it.note || "").trim());
+    if (!list.length) return "";
+    const seen = new Set();
+    const rows = list.filter((it) => !seen.has(approvalKey(it)) && seen.add(approvalKey(it))).map((it) => `<tr data-await="${esc(approvalKey(it))}"><td><div class="rp-rich">${richHtml(firstText(it))}</div>${it.carried ? `<span class="rp-tag">Waiting since ${esc(shortDate(it.carried))}</span>` : ""}</td><td>${esc(tierShort(it.tier))}</td><td>${esc(it.approver || "Owner")}</td><td>${esc(dueLabel(it))}</td></tr>`).join("");
+    return `<section class="rp-section rp-awaiting"><h2>Items awaiting approval</h2>
+      <table class="rp-table rp-await-table"><thead><tr><th>Item</th><th>Priority</th><th>To approve</th><th>Due</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  }
+  const firstText = (it) => String(it.text || it.note || "").trim();
+
+  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent };
 })();

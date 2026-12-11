@@ -128,6 +128,8 @@
         profile.needs_password = recovery || !(user.user_metadata && user.user_metadata.password_set);
         return profile;
       },
+      // Signed in, but not a team member: a client portal login
+      async hasSession() { const { data } = await sb.auth.getSession(); return !!data.session; },
       async signIn(email, password) {
         await check(await sb.auth.signInWithPassword({ email: email.trim(), password }));
       },
@@ -298,6 +300,18 @@
       async listViews(reportId) {
         try { return check(await sb.from("report_views").select("*").eq("report_id", reportId).order("opened_at", { ascending: false }).limit(50)); }
         catch (e) { return []; }
+      },
+      // Client portal (supabase/14_client_portal.sql, functions/client-portal)
+      async clientApprovers(clientId) { return check(await sb.rpc("client_approvers", { p_client: clientId })); },
+      async clientApprovals(clientId) { return check(await sb.rpc("client_approvals", { p_client: clientId })); },
+      async listClientLogins() {
+        return check(await sb.from("client_logins").select("*").order("invited_at", { ascending: false }));
+      },
+      async inviteClient({ client_id, email, full_name }) {
+        return callFunction("client-portal", { action: "invite", client_id, email, full_name, app_url: appUrl() });
+      },
+      async updateClientLogin(id, patch) {
+        await check(await sb.from("client_logins").update(patch).eq("id", id).select("id"));
       },
       // Turn off every link to this report: a new send makes new links
       async turnOffLinks(report) {
@@ -617,6 +631,18 @@
         save();
       },
       async listViews() { return []; },
+      // Client portal: demo keeps client logins in this browser (no emails)
+      async clientApprovers(clientId) { return (db.clientLogins || []).filter((x) => x.client_id === clientId); },
+      async clientApprovals() { return []; },
+      async listClientLogins() { return (db.clientLogins || []).slice().reverse(); },
+      async inviteClient({ client_id, email, full_name }) {
+        db.clientLogins = db.clientLogins || [];
+        const have = db.clientLogins.find((x) => x.email === email.toLowerCase() && x.client_id === client_id);
+        if (have) Object.assign(have, { full_name, active: true, last_link_at: new Date().toISOString() });
+        else db.clientLogins.push({ id: Date.now(), email: email.toLowerCase(), full_name, client_id, active: true, invited_at: new Date().toISOString(), last_link_at: new Date().toISOString(), last_seen_at: null });
+        save();
+      },
+      async updateClientLogin(id, patch) { const x = (db.clientLogins || []).find((y) => y.id === id); if (x) Object.assign(x, patch); save(); },
       async turnOffLinks(report) {
         const r = db.reports.find((x) => x.id === report.id);
         r.share_token = null; report.share_token = null; save();

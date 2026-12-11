@@ -32,13 +32,31 @@ This app is separate from the Time Tracker (its own code and its own web address
 - **Send** the report from the app: the client gets a branded email ("Property Report · property name") greeting them by name, with the personal message and a "View your report" button. Replies go to the consultant (RC-26)
 - **Polish Copy** (only when an admin turns it on): tidies grammar and tone, shows every change next to the original, and lets you keep or undo each one. It is told never to change facts, and any suggestion that changes a number is dropped automatically (RC-19)
 
-**Clients** (no login)
+**Clients**
 - Open the link from the email to read the branded report on any phone or computer, and download or print the PDF. The link has a long random code, so changing it can't reach anyone else's report (RC-27)
+- **Client portal** (`portal.html`): clients an admin has given a login sign in with an emailed link (no password) and see every report sent to them, newest first, with the PDFs. One person can have several properties. See "Client portal" below
 
 **Admins**
 - Invite people and set their role and access (Team)
 - Turn AI polish on or off, keep the dictation word list, and add or change report types and their sections without a developer (Settings, RC-08)
 - Sent reports are locked. Editing one makes a new version that has to be sent again, a PDF of every sent version is kept, and the send history shows who sent which version to whom and when (RC-25, RC-28)
+
+## Client portal: clients log in to see their reports
+
+**`portal.html`** is where clients sign in and see every report we've sent them: `https://harmony-horticulture.github.io/report-builder/portal.html`.
+
+- **Giving a client a login:** Admin > **Client logins**. Pick the client, type the person's name and email, **Send invitation**. They get a branded email with a **See your reports** button that signs them in (no password). Add the same email to more than one client for someone who owns several properties. **Send link again** and the **Access** tick box are on the same page. Clients can also ask for a fresh link on the portal's sign-in page.
+- **What they see:** every *sent* report for their clients, newest first, opened in the branded layout with **Download PDF** and **Print**. Never drafts, other clients, or the copies sent to team members and the landscaper. Reports whose links were turned off drop out of the portal too. Opening one shows under **Report links** on the review screen as "the client portal".
+- **Owner approval:** on any item, tap **Approval required** and pick **Who approves** (the client's portal logins, or the contact person). In the portal the owner gets **Approve** / **Decline** (with an optional note) on that item, and a **Waiting for your approval** list at the top with everything still open across all their reports. The consultant who wrote the report gets an email with each answer, and the review screen shows an **Owner approval** card.
+- **Items awaiting approval** is listed at the bottom of every report (screen, Word and PDF) until the owner answers. Unanswered and unfinished items keep coming forward: picking the client on a new report offers to bring over the open items from the last one, and an answer follows the item from month to month. Team members and the landscaper see "Waiting for approval from …" or the answer on their own copies, but only the owner can approve.
+- **How it's kept private:** clients have no team profile, so none of the team apps or data open for them. The database only hands them their own clients' sent reports (`supabase/14_client_portal.sql`).
+- **Setting it up:** run `supabase/14_client_portal.sql` once in Supabase > SQL Editor, deploy the `client-portal` Edge Function with **Verify JWT off** (it uses the same `GMAIL_APP_PASSWORD` secret as report emails), and redeploy `open-report`. Try it without signing in: `portal.html?demo`.
+
+## Punch list: priority, due date, sorting and Done
+
+- **Priority and due date are separate.** Priorities are just Priority 1 to 5 and Future / ongoing, with no timing words. When something has to happen is the item's own **Due date**.
+- **Sort by:** Date seen (grouped by inspection date) or **Priority** (Priority 1 first, each sorted by due date). The choice is saved with the report, and the report, Word and PDF follow it.
+- **Done:** every item has a **Done** tick. Ticking it fills in **Completed by** (your name) and **Completed on** (today), both editable, and the report shows "Completed by … on …".
 
 ## Home page: all apps in one place
 
@@ -110,6 +128,8 @@ The **SOPs** page (`sops.html`, in the menu for everyone, and in the Time Tracke
 |---|---|
 | `index.html` | The app |
 | `view.html` | The page clients open from their email |
+| `portal.html`, `js/portal.js`, `css/portal.css` | The client portal: clients sign in and see every report sent to them, and approve items |
+| `supabase/14_client_portal.sql`, `supabase/functions/client-portal` | Client logins, owner approvals, and the sign-in link and approval emails |
 | `privacy.html` | "How we keep your reports private", linked from every report, email and text |
 | `css/app.css`, `css/report.css` | Brand colors, fonts and layout; the report's look |
 | `js/config.js` | Your Supabase address and key (the only file you need to edit) |
