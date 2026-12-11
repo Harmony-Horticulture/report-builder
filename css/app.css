@@ -69,6 +69,7 @@ input[type="checkbox"] { width: auto; }
 .sidebar {
   width: 250px; flex-shrink: 0; background: var(--sidebar); color: var(--white);
   display: flex; flex-direction: column; padding: 24px 14px; position: sticky; top: 0; height: 100vh;
+  overflow-y: auto; /* a long menu scrolls inside the green instead of running past it */
 }
 .sidebar .logo { width: 160px; margin: 4px auto 28px; display: block; }
 .sidebar nav button {
@@ -252,7 +253,7 @@ td.num, th.num { text-align: right; }
 .add-level select { width: auto; min-width: 180px; margin: 0; }
 
 /* Link over to the Time Tracker */
-.sidebar nav a.nav-link { display: block; color: var(--white); text-decoration: none; padding: 11px 14px; margin-bottom: 4px; border-radius: 8px; font-weight: 500; }
+.sidebar nav a.nav-link { display: block; color: var(--white); text-decoration: none; padding: 11px 14px; margin-bottom: 4px; border-radius: 8px; font-weight: 500; font-size: 0.92rem; line-height: inherit; }
 .sidebar nav a.nav-link:hover { background: rgba(255,255,255,0.08); }
 @media (max-width: 820px) {
   .bottomnav a.nav-link { flex: 1; color: var(--gray); font-size: 0.72rem; padding: 12px 6px; text-align: center; text-decoration: none; white-space: nowrap; font-weight: 600; }

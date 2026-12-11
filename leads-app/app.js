@@ -762,7 +762,7 @@
       </div>
 
       <div class="btn-row hl-lead-foot">
-        <a class="btn secondary-btn" href="../leads.html${Q}#lead=${encodeURIComponent(l.id)}">Full details, intake answers and photos ↗</a>
+        <a class="btn secondary-btn" href="../leads.html${Q}#lead=${encodeURIComponent(l.id)}">Full details, intake answers and photos</a>
       </div>`, "hl-lead-modal");
 
     const reopen = () => { if (state.openId === id) openLead(id); };
