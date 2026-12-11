@@ -141,11 +141,11 @@
         for (const o of shuffle(PUNCH).slice(0, 10)) {
           const label = o.text.split(" ").slice(0, 3).join(" ");
           // Some items get a close-up too; some are planned for a later month
-          const more = i % 4 === 0 ? [await addPhoto(label + " (close-up)")] : [];
+          const more = i % 4 === 0 ? [await addPhoto(label + " (close-up)"), await addPhoto(label + " (wide view)")] : i % 4 === 1 ? [await addPhoto(label + " (close-up)")] : [];
           const ym = new Date(d0 + "T12:00:00"); ym.setMonth(ym.getMonth() + 1 + (i % 3));
           items.push({ id: uid(), photo: i % 3 === 2 ? null : await addPhoto(label), more: i % 3 === 2 ? [] : more, date: dates[i < 5 ? 0 : 1], text: o.text, note: o.note || "",
             month: i % 5 === 4 ? ym.toISOString().slice(0, 7) : "",
-            tier: pick(tiers), assigned: pick(TEAM), status: pick(statuses), approval: Math.random() < 0.2 ? "yes" : "no", carried: "",
+            tier: i < 2 ? "p1" : pick(tiers), assigned: pick(TEAM), status: i < 3 ? "open" : pick(statuses), approval: i < 2 ? "yes" : "no", carried: "",
             // Made-up spots around one estate so map links have something to show
             loc: i % 4 === 3 ? undefined : { lat: Math.round((33.5402 + (Math.random() - 0.5) * 0.0016) * 1e6) / 1e6, lng: Math.round((-111.9561 + (Math.random() - 0.5) * 0.0020) * 1e6) / 1e6, acc: 6 + Math.floor(Math.random() * 10), src: "device" } });
           i++;
@@ -158,6 +158,8 @@
       }
     }
     report.community = pick(COMMUNITIES);
+    // Keep the client already picked on the report (for example a test client)
+    if (report.client_id) { const own = clients.find((c) => c.id === report.client_id); if (own) return own; }
     const withContact = clients.filter((c) => c.active !== false && c.contact_name && c.contact_name !== c.name);
     return pick(withContact.length ? withContact : clients.filter((c) => c.active !== false)) || null;
   }
