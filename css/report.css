@@ -97,7 +97,8 @@
 .rp-approve { margin: 8px 0 2px; padding: 8px 10px; border-radius: 8px; font-size: 0.85rem; line-height: 1.4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .rp-approve.is-ok { background: #E3F3E8; color: #00702F; border-left: 4px solid #009344; }
 .rp-approve.is-no { background: #FDEAF2; color: #8A1D52; border-left: 4px solid #F065A5; }
-.rp-approve.is-wait { background: #F6F2EE; color: #5F351B; border-left: 4px solid #8AC641; font-style: italic; }
+.rp-approve.is-wait { display: inline-block; margin: 6px 0 2px; padding: 3px 10px; border-radius: 999px; background: #FDEAF2; color: #5F351B; font-size: 0.75rem; font-weight: 600; line-height: 1.5; }
+.rp-approve-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #F065A5; margin-right: 6px; vertical-align: 1px; }
 .rp-approve.is-ask { background: #FFF8E6; border-left: 4px solid #F065A5; color: #5F351B; font-weight: 600; }
 .rp-approve button { font: 600 0.85rem Montserrat, Arial, sans-serif; border-radius: 8px; padding: 8px 14px; min-height: 38px; cursor: pointer; margin: 0; }
 .rp-approve-yes { background: #009344; color: #fff; border: 0; }
