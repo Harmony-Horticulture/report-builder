@@ -449,7 +449,7 @@
     } else if (step === 1) {
       // Step 1: the assessment itself. Who gets it comes later.
       body = `${detailsCard}${visitCard(r)}
-        ${itemsSec ? sectionEditor({ ...itemsSec, title: "Observations", help: "One item for each thing you saw or that needs doing. Add several photos of the same thing (wide view, close-up) with one note. Set the priority, who it's assigned to, and a month under Plan for if it's for later." }, r.content[itemsSec.key], urls) : ""}
+        ${itemsSec ? sectionEditor({ ...itemsSec, title: "Observations", help: "Add as many observations as you need: one for each thing you saw or that needs doing (tap + Add another observation). Each observation holds up to 6 photos with one note: tap it to open it, then add photos. Set the priority, who it's assigned to, and a month under Plan for if it's for later." }, r.content[itemsSec.key], urls) : ""}
         <div class="btn-row step-nav"><span class="small muted">${esc(R.punchCounts((r.content[itemsSec && itemsSec.key] || {}).items || []))}</span>
           <button id="nextStep" type="button">Next: who gets what →</button></div>`;
     } else {
@@ -889,7 +889,7 @@
       </div>`;
     for (const g of groups) {
       const shown = g.items.filter((it) => !(hide && it.status === "done"));
-      html += `<div class="tier-label">${esc(byPrio ? g.title : g.date ? `${entry ? "Seen" : "Inspection"} ${R.niceDate(g.date)}` : "No date")} · ${g.items.length} item${g.items.length === 1 ? "" : "s"}</div>`;
+      html += `<div class="tier-label">${esc(byPrio ? g.title : g.date ? `${entry ? "Seen" : "Inspection"} ${R.niceDate(g.date)}` : "No date")} · ${g.items.length} ${entry ? "observation" : "item"}${g.items.length === 1 ? "" : "s"}</div>`;
       html += shown.map((it) => {
         const i = g.items.indexOf(it);
         const id = esc(it.id);
@@ -897,7 +897,7 @@
         return `<details class="punch-item st-${esc(st)}" data-pid="${id}" ${state.punchOpen.has(it.id) ? "open" : ""}>
           <summary>
             <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}${R.photosOf(it).length > 1 ? `<i class="ps-more">+${R.photosOf(it).length - 1}</i>` : ""}</span>
-            <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || "New item")}</span>
+            <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || (entry ? "New observation" : "New item"))}</span>
               <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? "Approval needed" : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
             <button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark complete"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>
           </summary>
@@ -905,13 +905,14 @@
             <div class="photo-box small-box multi-box">
               ${R.photosOf(it).length ? `<div class="pthumbs n${Math.min(R.photosOf(it).length, 4)}">${R.photosOf(it).map((ph, pi) => `<div class="pthumb"><img src="${esc(urls[ph.id] || "")}" alt="">
                   <button type="button" class="pthumb-del" data-delph="${pi}" data-sec="${k}" data-id="${id}" aria-label="Remove this photo">✕</button></div>`).join("")}</div>
-                <div class="hint">${R.photosOf(it).length === 1 ? "Add a close-up or a wide view: one note covers all the photos." : `${R.photosOf(it).length} photos, one note.`}</div>`
-                : `<span class="small muted">Photos (optional). Add a few of the same thing: wide view, close-up.</span>`}
+                <div class="photo-count"><b>${R.photosOf(it).length} of ${MAX_PHOTOS} photos</b> on this ${entry ? "observation" : "item"}</div>
+                <div class="hint">Add another angle, a close-up or a wide view. One note covers all of them.</div>`
+                : `<span class="small muted">Photos (optional). You can add up to ${MAX_PHOTOS} to this ${entry ? "observation" : "item"}, for example a wide view and a close-up. Pick several at once with ${useWebcam() ? "Upload photos" : "Library"}.</span>`}
               ${R.photosOf(it).length < MAX_PHOTOS ? `<div class="btn-row">
                 ${useWebcam()
-                  ? `<button type="button" data-webcam data-addcam data-sec="${k}" data-id="${id}">${it.photo ? "+ Camera" : "Camera"}</button>`
-                  : `<label class="btn"><input type="file" accept="image/*" capture="environment" data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Camera" : "Camera"}</label>`}
-                <label class="btn secondary"><input type="file" accept="image/*" multiple data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Library" : useWebcam() ? "Upload photos" : "Library"}</label>
+                  ? `<button type="button" data-webcam data-addcam data-sec="${k}" data-id="${id}">${it.photo ? "+ Take another photo" : "Camera"}</button>`
+                  : `<label class="btn"><input type="file" accept="image/*" capture="environment" data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Take another photo" : "Camera"}</label>`}
+                <label class="btn secondary"><input type="file" accept="image/*" multiple data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Add more photos" : useWebcam() ? "Upload photos" : "Library"}</label>
               </div>` : ""}
               <div class="loc-row">${Geo.has(it.loc)
                 ? `📍 <a href="${esc(Geo.mapUrl(it.loc))}" target="_blank" rel="noopener">Open in Maps</a> <span class="muted">${esc(locNote(it.loc))}</span>
@@ -945,8 +946,8 @@
         </details>`;
       }).join("");
     }
-    html += `<div class="btn-row" style="margin-top:12px"><button type="button" data-addpunch data-sec="${k}">+ Add item</button>
-      <label class="btn secondary" style="margin:0">New items from photos<input type="file" accept="image/*" multiple data-multi data-sec="${k}" style="display:none"></label></div>`;
+    html += `<div class="btn-row" style="margin-top:12px"><button type="button" data-addpunch data-sec="${k}">${entry ? (items.length ? "+ Add another observation" : "+ Add an observation") : "+ Add item"}</button>
+      <label class="btn secondary" style="margin:0" title="Each photo you pick becomes its own observation">${entry ? "One observation per photo" : "New items from photos"}<input type="file" accept="image/*" multiple data-multi data-sec="${k}" style="display:none"></label></div>`;
     return html;
   }
 
@@ -1037,7 +1038,7 @@
       if (el.tagName === "TEXTAREA") el.onkeydown = bulletEnter;
       // Punch list: the collapsed row follows the task text; other fields redraw when done
       const pi = el.closest(".punch-item");
-      if (pi && /:text$/.test(el.dataset.path)) el.oninput = () => { setPath(r, el.dataset.path, el.value); scheduleSave(); $(".ps-text", pi).textContent = firstLine(el.value) || "New item"; };
+      if (pi && /:text$/.test(el.dataset.path)) el.oninput = () => { setPath(r, el.dataset.path, el.value); scheduleSave(); $(".ps-text", pi).textContent = firstLine(el.value) || (R.isEntry(r) ? "New observation" : "New item"); };
       if (el.dataset.redraw !== undefined) el.onchange = async () => {
         setPath(r, el.dataset.path, el.value);
         const m = /^item:([^:]+):([^:]+):status$/.exec(el.dataset.path);
