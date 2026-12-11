@@ -475,11 +475,34 @@
   }
   // "Due 12/15/26 · Complete" under an observation or photo
   // Several photos of one thing, side by side (wide view, close-up...)
-  function clusterHtml(urls) {
-    if (!urls.length) return "";
-    if (urls.length === 1) return `<div class="rp-photo"><img src="${esc(urls[0])}" alt=""></div>`;
-    return `<div class="rp-photo rp-cluster n${Math.min(urls.length, 4)}">${urls.map((u) => `<img src="${esc(u)}" alt="">`).join("")}</div>`;
+  // pics: [{ u: url, id: photo id }]. Tap any photo to see it full size.
+  const imgTag = (x) => `<img src="${esc(x.u)}" data-ph="${esc(x.id || "")}" alt="" title="Tap to see it larger">`;
+  const picsOf = (it, photoUrl, from = 0) => photosOf(it).slice(from).map((p) => ({ u: photoUrl(p), id: p.id })).filter((x) => x.u);
+  function clusterHtml(pics) {
+    if (!pics.length) return "";
+    if (pics.length === 1) return `<div class="rp-photo">${imgTag(pics[0])}</div>`;
+    return `<div class="rp-photo rp-cluster n${Math.min(pics.length, 4)}">${pics.map(imgTag).join("")}</div>`;
   }
+  // Full-size photo viewer for the report on screen (team app, client link, portal)
+  function openPhoto(src) {
+    if (!src || typeof document === "undefined") return;
+    const box = document.createElement("div");
+    box.className = "rp-lightbox";
+    box.innerHTML = `<img src="${esc(src)}" alt=""><button type="button" aria-label="Close">✕</button>`;
+    const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    box.onclick = close;
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(box);
+  }
+  function openPhotoById(id) {
+    const img = id && [...document.querySelectorAll(".rp img[data-ph]")].find((i) => i.dataset.ph === id);
+    if (img) { const d = img.closest("details"); if (d) d.open = true; openPhoto(img.src); }
+  }
+  if (typeof document !== "undefined") document.addEventListener("click", (e) => {
+    const img = e.target.closest && e.target.closest(".rp img[data-ph]");
+    if (img) { e.preventDefault(); openPhoto(img.src); }
+  });
   function itemStatusLine(it) {
     const out = [];
     if (it.month && (it.status || "open") !== "done") out.push(`Planned for ${monthLabel(it.month)}`);
@@ -512,7 +535,7 @@
         for (const it of c.items) {
           const text = sec.kind === "photos" ? it.note : it.text;
           if (!it.photo && !String(text || "").trim() && !String(it.recommendation || "").trim()) continue;
-          const urls = photosOf(it).map((p) => photoUrl(p)).filter(Boolean);
+          const urls = picsOf(it, photoUrl);
           body += `<div class="rp-obs ${urls.length ? "" : "no-photo"}" data-item="${esc(it.id)}">`;
           if (urls.length) body += clusterHtml(urls);
           body += `<div class="rp-obs-text">`;
@@ -535,7 +558,7 @@
         for (const g of groupPunch(c.items, sec.by || "person")) {
           body += `<h3 class="rp-h3">${esc(g.title)}</h3><table class="rp-table rp-punch rp-compact"><thead><tr><th>Item</th><th>Priority</th><th>Due</th><th>Status</th></tr></thead><tbody>`;
           for (const it of g.items) {
-            const urls = photosOf(it).map((p) => photoUrl(p)).filter(Boolean);
+            const urls = picsOf(it, photoUrl);
             const tags = punchTags(it);
             body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td><span class="rp-num">${++n}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(firstLineOf(it.text))}</div>` : ""}${it.month && it.status !== "done" ? `<span class="rp-tag">Planned for ${esc(monthLabel(it.month))}</span>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}
               ${urls.length ? `<details class="rp-photolink"><summary>View ${urls.length === 1 ? "photo" : `${urls.length} photos`}</summary>${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${clusterHtml(urls)}</details>` : ""}</td>
@@ -559,7 +582,7 @@
             const tags = punchTags(it);
             const extraPhotos = photosOf(it).length - 1;
             if (it.month && it.status !== "done") tags.unshift(`Planned for ${monthLabel(it.month)}`);
-            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}${extraPhotos > 0 ? `<details class="rp-photolink"><summary>+${extraPhotos} more</summary>${clusterHtml(photosOf(it).slice(1).map((p) => photoUrl(p)).filter(Boolean))}</details>` : ""}</td>
+            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td class="rp-pphoto">${url ? imgTag({ u: url, id: it.photo.id }) : ""}${extraPhotos > 0 ? `<details class="rp-photolink"><summary>+${extraPhotos} more</summary>${clusterHtml(picsOf(it, photoUrl, 1))}</details>` : ""}</td>
               <td><span class="rp-num">${nums.get(it.id)}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(it.text)}</div>` : ""}${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}${mapUrl(it.loc) ? `<a class="rp-tag rp-map" href="${esc(mapUrl(it.loc))}" target="_blank" rel="noopener">📍 View on map</a>` : ""}</td>
               <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Assigned">${esc(it.assigned || "")}</td><td data-label="Due" class="${/overdue/.test(dueLabel(it)) ? "rp-overdue" : ""}">${esc(dueLabel(it))}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
           }
@@ -655,5 +678,5 @@
   }
   const firstText = (it) => String(it.text || it.note || "").trim();
 
-  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent, photosOf, allPhotos, monthLabel, monthShort, INCLUDE, includes, EXEC_TYPE, nextSteps, glanceText, findLayout, layoutIdOf };
+  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent, photosOf, allPhotos, monthLabel, monthShort, INCLUDE, includes, EXEC_TYPE, nextSteps, glanceText, findLayout, layoutIdOf, openPhoto, openPhotoById };
 })();

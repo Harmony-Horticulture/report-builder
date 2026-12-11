@@ -19,6 +19,9 @@
   function show(report, photoUrl, pdfHref, pdfMake) {
     document.title = `${report.type_name} · ${report.property || report.client_name} · Harmony Horticulture`;
     body.innerHTML = R.reportHtml(report, photoUrl);
+    // A photo tapped in the PDF opens here full size (#ph=<photo id>)
+    const ph = (location.hash.match(/ph=([^&]+)/) || [])[1];
+    if (ph) setTimeout(() => R.openPhotoById(decodeURIComponent(ph)), 300);
     const name = R.fileBase(report) + ".pdf";
     actions.innerHTML = `<a class="dl" id="vDl" href="${R.esc(pdfHref || "#")}" download="${R.esc(name)}">Download PDF</a><button class="pr" type="button" id="vPrint">Print</button>`;
     document.getElementById("vPrint").onclick = () => window.print();

@@ -262,6 +262,16 @@
         return check(await sb.rpc("save_entry", { p_entry: entry, p_materials: [] }));
       },
 
+      // The online address of a report (or one person's copy), made before the
+      // PDF so each photo in the PDF can link to it
+      async shareLink(report, part) {
+        if (!report.share_token) {
+          const token = uid();
+          await check(await sb.from("reports").update({ share_token: token }).eq("id", report.id));
+          report.share_token = token;
+        }
+        return `${appUrl()}view.html?r=${report.share_token}${part ? "&p=" + part : ""}`;
+      },
       async shareReport(report, files, part) {
         let token = report.share_token;
         if (!token) {
@@ -615,6 +625,12 @@
         return url;
       },
       // Demo: the client view reads the report straight from this browser.
+      async shareLink(report, part) {
+        const r = db.reports.find((x) => x.id === report.id);
+        if (!r.share_token) { r.share_token = uid(); save(); }
+        report.share_token = r.share_token;
+        return `${appUrl()}view.html?demo=${r.share_token}${part ? "&p=" + part : ""}`;
+      },
       async shareReport(report, files, part) {
         const r = db.reports.find((x) => x.id === report.id);
         if (!r.share_token) { r.share_token = uid(); save(); }
