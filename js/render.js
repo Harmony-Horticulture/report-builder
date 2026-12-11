@@ -650,7 +650,7 @@
       return `<div class="rp-approve ${ok ? "is-ok" : "is-no"}"><b>${ok ? "✓ Approved" : "✕ Declined"}</b>${a.decided_name ? ` by ${esc(a.decided_name)}` : ""}${when ? ` on ${esc(when)}` : ""}${a.note ? `<div class="rp-approve-note">“${esc(a.note)}”</div>` : ""}${canDecide ? ` <button type="button" class="rp-approve-undo no-print" data-undo="${key}">Change</button>` : ""}</div>`;
     }
     const who = it.approver ? esc(it.approver) : "the owner";
-    if (!canDecide) return `<div class="rp-approve is-wait">Waiting for approval from ${who}</div>`;
+    if (!canDecide) return `<div class="rp-approve is-wait"><span class="rp-approve-dot"></span>Waiting on ${who === "the owner" ? "the owner's" : `${who}'s`} approval</div>`;
     return `<div class="rp-approve is-ask no-print"><span>Your approval is needed</span>
       <button type="button" class="rp-approve-yes" data-yes="${key}">Approve</button>
       <button type="button" class="rp-approve-no" data-no="${key}">Decline</button></div>`;
@@ -663,9 +663,14 @@
     root.querySelectorAll("[data-item]").forEach((el) => {
       const it = items.get(el.dataset.item);
       if (!it) return;
-      const host = el.querySelector(".rp-obs-text") || el.children[1] || el;
+      // Under the item's own words: the observation text, or the Item
+      // column of a list (the 2nd cell when the 1st is the photo)
+      const first = el.children[0];
+      const host = el.querySelector(".rp-obs-text") || (first && first.classList.contains("rp-pphoto") ? el.children[1] : first) || el;
       const old = host.querySelector(".rp-approve");
       if (old) old.remove();
+      // The live box replaces the printed "Approval needed from …" tag
+      host.querySelectorAll(".rp-tag").forEach((t) => { if (/^Approval needed/.test(t.textContent)) t.remove(); });
       host.insertAdjacentHTML("beforeend", approvalBoxHtml(it, by.get(approvalKey(it)) || it.owner_decision, canDecide));
     });
     root.querySelectorAll("[data-await]").forEach((row) => { row.hidden = by.has(row.dataset.await); });
