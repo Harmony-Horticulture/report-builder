@@ -43,3 +43,7 @@ body { background: var(--panel); }
 .preport { background: #fff; border-radius: var(--radius); }
 @media (max-width: 700px) { .pwrap { padding: 14px 10px 30px; } .pbar-logo img { height: 40px; } .pcard { padding: 16px; } }
 @media print { .pbar, .pfoot, .ptools { display: none !important; } body { background: #fff; } .pwrap { padding: 0; } }
+
+/* Admin preview banner */
+.ppreview { max-width: 960px; margin: 16px auto 0; padding: 10px 14px; border-radius: 8px; background: #FDE7F1; border: 1px solid #F065A5; color: #5F351B; font-size: 0.9rem; }
+.pbar-who a.btn { margin: 0; text-decoration: none; }
