@@ -33,6 +33,10 @@
     statement: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 9l2 2 4-4M9 15h6"/>'),
     flower: svg('<circle cx="12" cy="9" r="2.2"/><path d="M12 6.8c0-2.5 3-3.3 3.6-1.2.4 1.6-1.3 3-3.6 3.4M14.2 9c2.5 0 3.3 3 1.2 3.6-1.6.4-3-1.3-3.4-3.6M12 11.2c0 2.5-3 3.3-3.6 1.2-.4-1.6 1.3-3 3.6-3.4M9.8 9c-2.5 0-3.3-3-1.2-3.6 1.6-.4 3 1.3 3.4 3.6"/><path d="M12 12v9M12 17c-2 0-3.5-1-4-2.5M12 18c2 0 3.5-1 4-2.5"/>'),
     people: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.1.7 3.5 2.8 3.5 5.7"/>'),
+    plus: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>'),
+    receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
+    car: svg('<path d="M5 17h14M6.5 17l1.6-5.2A2 2 0 0 1 10 10.4h4a2 2 0 0 1 1.9 1.4L17.5 17"/><circle cx="8" cy="18.5" r="1.5"/><circle cx="16" cy="18.5" r="1.5"/>'),
+    newreport: svg('<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
     timereports: svg('<rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 3v3M16 3v3M8 13h3M8 16.5h6"/>'),
   };
 
@@ -41,6 +45,11 @@
     { group: "everyday", who: "everyone", icon: "time", name: "Time Tracker", what: "Log time, clock in and out, send in receipts and log mileage.", href: TT },
     { group: "everyday", who: "everyone", icon: "report", name: "Reports", what: "Write client property reports and punch lists, then send them.", href: "index.html" + q },
     { group: "everyday", who: "everyone", icon: "sops", name: "SOPs", what: "How we do things, step by step. Read or download any SOP.", href: "sops.html" + q },
+    { group: "quick", who: "everyone", icon: "plus", name: "Log time", what: "Clock in or out, or log hours for a client.", href: TT + "#log" },
+    { group: "quick", who: "everyone", icon: "newreport", name: "New report", what: "Start a report for the property you're at.", href: "index.html" + q + "#/new" },
+    { group: "quick", who: "everyone", icon: "receipt", name: "Send in a receipt", what: "Snap the receipt and say which client it's for.", href: TT + "#receipts" },
+    { group: "quick", who: "everyone", icon: "car", name: "Log mileage", what: "Add a work drive and see what's been paid.", href: TT + "#mileage" },
+    { group: "quick", who: "everyone", icon: "time", name: "My time", what: "Your week, your clock punches and your time card.", href: TT + "#mytime" },
     { group: "office", who: "admin", icon: "leads", name: "Harmony Leads", what: "The leads board: who to call today, next steps and the pipeline.", href: "leads-app/" + q },
     { group: "office", who: "admin", icon: "list", name: "Leads list", what: "Every lead with intake answers and photos, Copy for QuickBooks and Excel.", href: "leads.html" + q },
     { group: "office", who: "admin", icon: "dash", name: "Admin dashboard", what: "Cash, money owed to us and what we owe, at a glance.", href: "dashboard.html" + q },
@@ -52,6 +61,7 @@
   ];
   const GROUPS = [
     { id: "everyday", title: "Everyday" },
+    { id: "quick", title: "Shortcuts" },
     { id: "office", title: "Office", note: "Admins only" },
   ];
   const canUse = (app, role) => app.who === "everyone" || app.who === role;
