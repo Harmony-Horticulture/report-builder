@@ -772,7 +772,7 @@
   let locDeniedShown = false;
   function setLoc(it, loc) {
     if (loc && loc.denied) {
-      if (!locDeniedShown) { locDeniedShown = true; setTimeout(() => toast("Location is turned off for this site, so the photo has no map pin. Allow location in the browser settings to add one.", true), 1500); }
+      if (!locDeniedShown) { locDeniedShown = true; setTimeout(() => toast("Location is turned off for this site, so items get no map pin. Allow location in the browser settings to add one.", true), 1500); }
       return;
     }
     if (Geo.has(loc)) it.loc = loc;
@@ -785,7 +785,19 @@
     if (!Geo.has(it.loc) || !state.report) return;
     scheduleSave();
     const typing = document.activeElement && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
-    if (!typing && $(`[data-pid="${CSS.escape(it.id)}"]`)) await redraw();
+    const row = $(`[data-pid="${CSS.escape(it.id)}"]`);
+    if (!row) return;
+    if (!typing) return redraw();
+    // Still typing in the item: show the pin without a redraw (that would
+    // move the cursor). The Update and Remove buttons come with the next redraw.
+    const lr = row.querySelector(".loc-row");
+    if (lr) lr.innerHTML = `📍 <a href="${esc(Geo.mapUrl(it.loc))}" target="_blank" rel="noopener">Open in Maps</a> <span class="muted">${esc(locNote(it.loc))}</span>`;
+  }
+  // A new item gets the phone's location on its own, so nobody has to tap
+  // "Use my location". A photo's own location replaces it when one is added.
+  // If location is turned off, stay quiet: the button is still there.
+  function autoLoc(it) {
+    attachLoc(it, Geo.deviceLocation().then((loc) => (Geo.has(it.loc) || !Geo.has(loc) ? null : loc)));
   }
   // Review screen: every item that needs the owner's approval and where it stands
   function approvalCard(r) {
@@ -1087,6 +1099,7 @@
       const it = newPunchItem(c.newDate || r.report_date);
       c.items.push(it);
       state.punchOpen.add(it.id);
+      if (wantsLoc(b.dataset.sec)) autoLoc(it);
       scheduleSave(); await redraw();
       const ta = $(`textarea[data-path="item:${CSS.escape(b.dataset.sec)}:${CSS.escape(it.id)}:text"]`);
       if (ta) { ta.focus(); ta.scrollIntoView({ block: "center" }); }
