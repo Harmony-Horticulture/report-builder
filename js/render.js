@@ -77,9 +77,39 @@
     return !!(c.items && c.items.some((i) => (i.photo || String(i.text || i.note || i.recommendation || "").trim())));
   }
 
+  // Items with a "group" (the automatic Next Steps: "Waiting on your
+  // decision", "Coming up: February 2027") keep their groups in order;
+  // the rest are grouped by priority tier.
   function groupPriorities(items) {
-    return TIERS.map((t) => ({ ...t, items: (items || []).filter((i) => (i.tier || "p1") === t.key && String(i.text || "").trim()) })).filter((g) => g.items.length);
+    const list = (items || []).filter((i) => String(i.text || "").trim());
+    if (list.some((i) => i.group)) {
+      const groups = [];
+      for (const it of list) {
+        const label = it.group || tierShort(it.tier) || "Other";
+        let g = groups.find((x) => x.label === label);
+        if (!g) groups.push((g = { key: label, label, sub: "", items: [] }));
+        g.items.push(it);
+      }
+      return groups;
+    }
+    return TIERS.map((t) => ({ ...t, items: list.filter((i) => (i.tier || "p1") === t.key) })).filter((g) => g.items.length);
   }
+
+  // Several photos on one item: the first is it.photo, the rest are in
+  // it.more (wide view, close-up...). One note covers them all.
+  const photosOf = (it) => [it && it.photo, ...((it && it.more) || [])].filter(Boolean);
+  function allPhotos(r) {
+    const out = [];
+    for (const s of (r && r.sections) || []) for (const it of (((r.content || {})[s.key] || {}).items || [])) out.push(...photosOf(it));
+    return out;
+  }
+  // "2027-02" -> "February 2027"
+  function monthLabel(ym) {
+    const m = String(ym || "").match(/^(\d{4})-(\d{2})/);
+    if (!m) return "";
+    return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  }
+  const monthShort = (ym) => { const m = String(ym || "").match(/^(\d{4})-(\d{2})/); return m ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : ""; };
 
   // Punch list: status, short date, groups by inspection date and a count line
   const STATUSES = [
@@ -109,6 +139,21 @@
   const dueRank = (it) => it.due || "9999-12-31";
   function groupPunch(items, by) {
     const groups = [];
+    if (by === "person") {
+      // One list per person ("Landscaper's list"), Priority 1 first. Someone
+      // with two names on an item sees it on both lists.
+      const list = punchVisible(items).slice().sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || dueRank(a).localeCompare(dueRank(b)));
+      for (const it of list) {
+        const names = assignees(it.assigned);
+        for (const n of names.length ? names : [""]) {
+          let g = groups.find((x) => norm(x.who) === norm(n));
+          if (!g) groups.push((g = { who: n, date: "", items: [], title: n ? `${n}${/s$/i.test(n) ? "'" : "'s"} list` : "Not assigned yet" }));
+          g.items.push(it);
+        }
+      }
+      groups.sort((a, b) => (a.who ? (b.who ? 0 : -1) : 1));
+      return groups;
+    }
     if (by === "priority") {
       const list = punchVisible(items).slice().sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || dueRank(a).localeCompare(dueRank(b)) || String(a.date || "").localeCompare(String(b.date || "")));
       for (const it of list) {
@@ -276,6 +321,90 @@
   ];
   const isEntry = (r) => !!(r && r.content && r.content._entry);
   const joinText = (...parts) => parts.map((x) => String(x || "").trim()).filter(Boolean).join("\n");
+
+  // What each report includes (chosen on the assessment's second step).
+  // Everything is on unless it's been turned off.
+  const INCLUDE = [
+    { key: "glance", label: "At a glance", help: "A few lines up top: open items, decisions waiting, completed, carried over" },
+    { key: "next", label: "Next steps", help: "Written for you from the items: Priority 1, Priority 2, decisions waiting" },
+    { key: "coming", label: "Coming up", help: "Items planned for a later month, by month (\"Coming up: February 2027\")" },
+    { key: "done", label: "Completed items", help: "Items marked Done, with who did them and when" },
+  ];
+  const includes = (r, key) => (((r && r.content) || {})._include || {})[key] !== false;
+
+  // The Executive Summary: built in, for the homeowner or property manager.
+  // Each person's list (no photos, a "View photos" link instead), what's
+  // waiting on the owner, and what's coming up.
+  const EXEC_TYPE = {
+    id: "exec-summary", name: "Executive Summary", builtin: true, active: true,
+    description: "Short overview for the owner or property manager: each person's list, decisions waiting and what's coming up. Photos open from a link.",
+    sections: [
+      { key: "summary", title: "Visit Summary", kind: "notes" },
+      { key: "people", title: "Who's Doing What", kind: "punchlist", by: "person", compact: true },
+      { key: "next", title: "Next Steps", kind: "priorities" },
+      { key: "followup", title: "Follow-up", kind: "notes" },
+    ],
+  };
+
+  const firstLineOf = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
+  const isOpen = (it) => (it.status || "open") !== "done";
+  const waitingOnOwner = (it) => it.approval === "yes" && !it.owner_decision && isOpen(it);
+  const monthOf = (iso) => String(iso || "").slice(0, 7);
+  // Planned for a month after this visit's month
+  const later = (it, r) => !!it.month && it.month > monthOf((r && r.report_date) || new Date().toISOString());
+
+  // Next Steps, written from the items: decisions waiting, Priority 1 to 5,
+  // Future / ongoing, then Coming up by month. Completed items are left out.
+  function nextSteps(items, r) {
+    const open = (items || []).filter((it) => isOpen(it) && firstLineOf(it.text || it.note));
+    const line = (it) => {
+      const meta = [it.assigned, it.due ? `due ${dueLabel(it)}` : "", it.approval === "yes" && !it.owner_decision && it.approver ? `approval: ${it.approver}` : ""].filter(Boolean).join(" · ");
+      return firstLineOf(it.text || it.note) + (meta ? ` (${meta})` : "");
+    };
+    const out = [];
+    const used = new Set();
+    const add = (group, list) => { for (const it of list) { if (used.has(it.id)) continue; used.add(it.id); out.push({ id: it.id + "-n", group, tier: it.tier || "", text: line(it) }); } };
+    if (includes(r, "next")) {
+      add("Waiting on your decision", open.filter(waitingOnOwner));
+      for (const t of TIERS) add(t.label, open.filter((it) => (it.tier || "") === t.key && !later(it, r)));
+    }
+    if (includes(r, "coming")) {
+      const months = [...new Set(open.filter((it) => later(it, r)).map((it) => it.month))].sort();
+      for (const m of months) add(`Coming up: ${monthLabel(m)}`, open.filter((it) => it.month === m).sort((a, b) => tierRank(a.tier) - tierRank(b.tier)));
+    }
+    return out;
+  }
+
+  // "At a glance": a few lines for the top of the report
+  function glanceText(items, r) {
+    const v = (items || []).filter(itemHasContent);
+    if (!v.length) return "";
+    const open = v.filter(isOpen), done = v.filter((it) => !isOpen(it));
+    const p1 = open.filter((it) => it.tier === "p1").length;
+    const wait = v.filter(waitingOnOwner).length;
+    const carried = open.filter((it) => it.carried).length;
+    const coming = open.filter((it) => later(it, r)).length;
+    const people = [...new Set(open.flatMap((it) => assignees(it.assigned)))];
+    const n = (k, one, many) => `**${k}** ${k === 1 ? one : many}`;
+    const lines = [
+      `- ${n(open.length, "open item", "open items")}${p1 ? `, ${p1} of them Priority 1` : ""}`,
+      people.length ? `- Being handled by ${people.join(", ")}` : "",
+      wait ? `- ${n(wait, "item is", "items are")} waiting on your decision` : "",
+      done.length ? `- ${n(done.length, "item", "items")} completed` : "",
+      carried ? `- ${n(carried, "item", "items")} carried over from earlier visits` : "",
+      coming ? `- ${n(coming, "item", "items")} planned for the coming months` : "",
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+
+  // The layout (report type) for a report: its own (content._layout for the
+  // built-in Executive Summary, otherwise type_id) or the one named by id.
+  const layoutIdOf = (r) => (((r && r.content) || {})._layout) || (r && r.type_id) || "";
+  function findLayout(types, r, id) {
+    const want = id || layoutIdOf(r);
+    if (want === EXEC_TYPE.id) return EXEC_TYPE;
+    return (types || []).find((t) => t.id === want) || (!id ? (types || []).find((t) => t.name === (r && r.type_name)) : null) || null;
+  }
   function applyLayout(r, type) {
     if (!isEntry(r) || !type) return r;
     const src = r.content || {};
@@ -283,15 +412,17 @@
     const summary = notes.length ? String((src[notes[0].key] || {}).text || "") : "";
     const followup = notes.length > 1 ? String((src[notes[notes.length - 1].key] || {}).text || "") : "";
     const itemSec = (r.sections || []).find((s) => s.kind === "punchlist");
-    const items = itemSec ? ((src[itemSec.key] || {}).items || []).filter(itemHasContent) : [];
+    const all = itemSec ? ((src[itemSec.key] || {}).items || []).filter(itemHasContent) : [];
+    const items = includes(r, "done") ? all : all.filter(isOpen);
     const copy = JSON.parse(JSON.stringify(r));
     const content = {};
     for (const k of Object.keys(copy.content || {})) if (k.startsWith("_")) content[k] = copy.content[k];
     const sections = [];
     const noteSecs = (type.sections || []).filter((s) => s.kind === "notes");
     const clone = (x) => JSON.parse(JSON.stringify(x));
-    const extra = (it) => ({ assigned: it.assigned || "", due: it.due || "", status: it.status || "open", loc: it.loc, approval: it.approval, approver: it.approver, owner_decision: it.owner_decision, from: it.from, carried: it.carried, done_by: it.done_by, done_on: it.done_on });
-    let holdsItems = false;
+    const extra = (it) => ({ assigned: it.assigned || "", due: it.due || "", month: it.month || "", status: it.status || "open", loc: it.loc, approval: it.approval, approver: it.approver, owner_decision: it.owner_decision, from: it.from, carried: it.carried, done_by: it.done_by, done_on: it.done_on, more: clone(it.more || []) });
+    const steps = nextSteps(all, r);
+    let holdsItems = false, hasNext = false;
     for (const s of type.sections || []) {
       const sec = { ...s };
       if (s.kind === "notes") {
@@ -307,15 +438,30 @@
         holdsItems = true;
         content[s.key] = { items: clone(items) };
       } else if (s.kind === "priorities") {
-        // What still needs to happen: items with a priority that aren't done
-        content[s.key] = { items: items.filter((it) => it.tier && (it.status || "open") !== "done" && String(it.text || "").trim()).map((it) => ({ id: it.id + "-p", tier: it.tier, text: it.text })) };
+        // Next steps are written from the items (nothing to type twice)
+        hasNext = true;
+        content[s.key] = { items: steps };
       } else content[s.key] = clone(src[s.key] || { items: [] });
       sections.push(sec);
     }
     // Nothing is left out when a layout has no place for it
     if (items.length && !holdsItems) { sections.push({ key: "_items", title: "Observations", kind: "observations" }); content._items = { items: items.map((it) => ({ id: it.id, photo: clone(it.photo), text: it.text || "", recommendation: it.note || "", tier: it.tier || "", ...extra(it) })) }; }
+    if (!hasNext && steps.length) {
+      // After the items, before the closing notes
+      const at = sections.length && sections[sections.length - 1].kind === "notes" && noteSecs.length > 1 ? sections.length - 1 : sections.length;
+      sections.splice(at, 0, { key: "_next", title: "Next Steps", kind: "priorities" });
+      content._next = { items: steps };
+    }
     if (!noteSecs.length && summary.trim()) { sections.unshift({ key: "_summary", title: "Summary", kind: "notes" }); content._summary = { text: summary }; }
     if (noteSecs.length < 2 && followup.trim()) { sections.push({ key: "_followup", title: "Follow-up", kind: "notes" }); content._followup = { text: followup }; }
+    // At a glance, right after the summary
+    const glance = includes(r, "glance") || type.id === EXEC_TYPE.id ? glanceText(all, r) : "";
+    if (glance) {
+      const first = sections.findIndex((s) => s.kind === "notes");
+      const at = first >= 0 && String((content[sections[first].key] || {}).text || "").trim() ? first + 1 : 0;
+      sections.splice(at, 0, { key: "_glance", title: "At a Glance", kind: "notes" });
+      content._glance = { text: glance };
+    }
     copy.type_id = type.id || copy.type_id;
     copy.type_name = type.name || copy.type_name;
     copy.sections = sections;
@@ -323,8 +469,15 @@
     return copy;
   }
   // "Due 12/15/26 · Complete" under an observation or photo
+  // Several photos of one thing, side by side (wide view, close-up...)
+  function clusterHtml(urls) {
+    if (!urls.length) return "";
+    if (urls.length === 1) return `<div class="rp-photo"><img src="${esc(urls[0])}" alt=""></div>`;
+    return `<div class="rp-photo rp-cluster n${Math.min(urls.length, 4)}">${urls.map((u) => `<img src="${esc(u)}" alt="">`).join("")}</div>`;
+  }
   function itemStatusLine(it) {
     const out = [];
+    if (it.month && (it.status || "open") !== "done") out.push(`Planned for ${monthLabel(it.month)}`);
     if (it.due && (it.status || "open") !== "done") out.push(`Due ${dueLabel(it)}`);
     if (it.status === "done") out.push(it.done_by || it.done_on ? completedLine(it) : "Complete");
     else if (it.status === "progress") out.push("In progress");
@@ -354,9 +507,9 @@
         for (const it of c.items) {
           const text = sec.kind === "photos" ? it.note : it.text;
           if (!it.photo && !String(text || "").trim() && !String(it.recommendation || "").trim()) continue;
-          const url = it.photo ? photoUrl(it.photo) : "";
-          body += `<div class="rp-obs ${url ? "" : "no-photo"}" data-item="${esc(it.id)}">`;
-          if (url) body += `<div class="rp-photo"><img src="${esc(url)}" alt=""></div>`;
+          const urls = photosOf(it).map((p) => photoUrl(p)).filter(Boolean);
+          body += `<div class="rp-obs ${urls.length ? "" : "no-photo"}" data-item="${esc(it.id)}">`;
+          if (urls.length) body += clusterHtml(urls);
           body += `<div class="rp-obs-text">`;
           if (tierFull(it.tier)) body += `<p class="rp-prio rp-prio-${esc(it.tier)}">${esc(tierFull(it.tier))}</p>`;
           if (sec.kind === "observations") {
@@ -370,7 +523,23 @@
           body += `</div></div>`;
         }
       }
-      if (sec.kind === "punchlist") {
+      if (sec.kind === "punchlist" && sec.compact) {
+        // Executive Summary: one short list per person, photos behind a link
+        body += `<p class="rp-count">${esc(punchCounts(c.items))}</p>`;
+        let n = 0;
+        for (const g of groupPunch(c.items, sec.by || "person")) {
+          body += `<h3 class="rp-h3">${esc(g.title)}</h3><table class="rp-table rp-punch rp-compact"><thead><tr><th>Item</th><th>Priority</th><th>Due</th><th>Status</th></tr></thead><tbody>`;
+          for (const it of g.items) {
+            const urls = photosOf(it).map((p) => photoUrl(p)).filter(Boolean);
+            const tags = punchTags(it);
+            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td><span class="rp-num">${++n}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(firstLineOf(it.text))}</div>` : ""}${it.month && it.status !== "done" ? `<span class="rp-tag">Planned for ${esc(monthLabel(it.month))}</span>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}
+              ${urls.length ? `<details class="rp-photolink"><summary>View ${urls.length === 1 ? "photo" : `${urls.length} photos`}</summary>${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${clusterHtml(urls)}</details>` : ""}</td>
+              <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Due" class="${/overdue/.test(dueLabel(it)) ? "rp-overdue" : ""}">${esc(dueLabel(it))}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
+          }
+          body += `</tbody></table>`;
+        }
+      }
+      if (sec.kind === "punchlist" && !sec.compact) {
         body += `<p class="rp-count">${esc(punchCounts(c.items))}</p>`;
         // A sent report carries its map as a picture, so the client's link needs no map key
         const map = c.mapImage ? { url: c.mapImage } : overviewMap(c.items, 680, 360, content._punchSort);
@@ -383,7 +552,9 @@
           for (const it of g.items) {
             const url = it.photo ? photoUrl(it.photo) : "";
             const tags = punchTags(it);
-            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}</td>
+            const extraPhotos = photosOf(it).length - 1;
+            if (it.month && it.status !== "done") tags.unshift(`Planned for ${monthLabel(it.month)}`);
+            body += `<tr class="st-${esc(it.status || "open")}" data-item="${esc(it.id)}"><td class="rp-pphoto">${url ? `<img src="${esc(url)}" alt="">` : ""}${extraPhotos > 0 ? `<details class="rp-photolink"><summary>+${extraPhotos} more</summary>${clusterHtml(photosOf(it).slice(1).map((p) => photoUrl(p)).filter(Boolean))}</details>` : ""}</td>
               <td><span class="rp-num">${nums.get(it.id)}</span>${String(it.text || "").trim() ? `<div class="rp-rich rp-task">${richHtml(it.text)}</div>` : ""}${String(it.note || "").trim() ? `<div class="rp-rich rp-pnote">${richHtml(it.note)}</div>` : ""}${tags.map((x) => `<span class="rp-tag">${esc(x)}</span>`).join("")}${mapUrl(it.loc) ? `<a class="rp-tag rp-map" href="${esc(mapUrl(it.loc))}" target="_blank" rel="noopener">📍 View on map</a>` : ""}</td>
               <td data-label="Priority">${esc(tierShort(it.tier))}</td><td data-label="Assigned">${esc(it.assigned || "")}</td><td data-label="Due" class="${/overdue/.test(dueLabel(it)) ? "rp-overdue" : ""}">${esc(dueLabel(it))}</td><td class="rp-status" data-label="Status">${esc(statusLabel(it.status))}</td></tr>`;
           }
@@ -479,5 +650,5 @@
   }
   const firstText = (it) => String(it.text || it.note || "").trim();
 
-  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent };
+  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent, photosOf, allPhotos, monthLabel, monthShort, INCLUDE, includes, EXEC_TYPE, nextSteps, glanceText, findLayout, layoutIdOf };
 })();

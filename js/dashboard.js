@@ -575,7 +575,7 @@
           <h1>${hello}${first ? ", " + esc(first) : ""}</h1></div>
         <div class="dash-quick">
           <a class="btn" href="leads.html${Q}#add">+ Add a lead</a>
-          <a class="btn secondary" href="index.html#/new">New report</a>
+          <a class="btn secondary" href="index.html#/new">New assessment</a>
           <a class="btn secondary" href="${esc(TT)}">Go to time ↗</a>
           <a class="btn secondary" href="${esc(TT)}">Export to QuickBooks ↗</a>
         </div>

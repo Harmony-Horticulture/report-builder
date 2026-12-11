@@ -68,7 +68,7 @@
     { text: "Cut back spent salvia blooms along the walkway" },
     { text: "Install new solar timer on the fountain pump", note: "Waiting on the owner to pick the model." },
   ];
-  const TEAM = ["Maintenance crew", "Irrigation tech", "Tree crew", "Harmony", "Owner"];
+  const TEAM = ["Landscaper", "Landscaper", "Stephanie", "Tree care", "Pest control"];
 
   // A simple drawn landscape so the photo slots aren't empty
   function photo(label, w, h) {
@@ -139,7 +139,12 @@
         const statuses = ["open", "open", "progress", "done"];
         let i = 0;
         for (const o of shuffle(PUNCH).slice(0, 10)) {
-          items.push({ id: uid(), photo: i % 3 === 2 ? null : await addPhoto(o.text.split(" ").slice(0, 3).join(" ")), date: dates[i < 5 ? 0 : 1], text: o.text, note: o.note || "",
+          const label = o.text.split(" ").slice(0, 3).join(" ");
+          // Some items get a close-up too; some are planned for a later month
+          const more = i % 4 === 0 ? [await addPhoto(label + " (close-up)")] : [];
+          const ym = new Date(d0 + "T12:00:00"); ym.setMonth(ym.getMonth() + 1 + (i % 3));
+          items.push({ id: uid(), photo: i % 3 === 2 ? null : await addPhoto(label), more: i % 3 === 2 ? [] : more, date: dates[i < 5 ? 0 : 1], text: o.text, note: o.note || "",
+            month: i % 5 === 4 ? ym.toISOString().slice(0, 7) : "",
             tier: pick(tiers), assigned: pick(TEAM), status: pick(statuses), approval: Math.random() < 0.2 ? "yes" : "no", carried: "",
             // Made-up spots around one estate so map links have something to show
             loc: i % 4 === 3 ? undefined : { lat: Math.round((33.5402 + (Math.random() - 0.5) * 0.0016) * 1e6) / 1e6, lng: Math.round((-111.9561 + (Math.random() - 0.5) * 0.0020) * 1e6) / 1e6, acc: 6 + Math.floor(Math.random() * 10), src: "device" } });

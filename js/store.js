@@ -324,6 +324,11 @@
         const data = await callFunction("polish-report", { fields });
         return data.fields;
       },
+      // Visit summary drafted with AI from the assessment's items
+      async draftSummary(payload) {
+        const data = await callFunction("polish-report", { mode: "summary", ...payload });
+        return data.summary || "";
+      },
       friendlyError,
     };
   }
@@ -652,7 +657,7 @@
         if (!r) return null;
         const R = window.Report;
         // One entry page: lay it out as the report type chosen for the client, or for this person
-        const laid = (layoutId) => R.applyLayout(r, db.types.find((t) => t.id === (layoutId || r.type_id)) || db.types.find((t) => t.name === r.type_name));
+        const laid = (layoutId) => R.applyLayout(r, R.findLayout(db.types, r, layoutId) || R.findLayout(db.types, r));
         if (!part) return clone(laid());
         const rec = (((r.content || {})._recipients) || []).find((x) => x.id === part);
         if (!rec) return null;
@@ -670,6 +675,8 @@
       async saveVisitEntry() { return "demo-" + uid(); },
       // Demo stand-in for AI polish: tidies spacing, capital letters and
       // full stops only. It never touches words, so facts can't change.
+      // Demo: no AI, the app writes the summary from the items itself
+      async draftSummary() { return ""; },
       async polish(fields) {
         await new Promise((r) => setTimeout(r, 500));
         return fields.map((f) => ({ id: f.id, text: demoTidy(f.text) }));
