@@ -33,5 +33,7 @@ create index if not exists vendor_docs_received on public.vendor_docs (received_
 alter table public.vendor_docs enable row level security;
 drop policy if exists "vendor docs admin" on public.vendor_docs;
 create policy "vendor docs admin" on public.vendor_docs for all using (is_admin()) with check (is_admin());
+-- Signed-in people can reach the table; the policy above keeps it to admins
+grant select, insert, update, delete on public.vendor_docs to authenticated;
 
 select 'Vendor statements from email are set up' as result;

@@ -24,6 +24,8 @@ alter table public.report_settings add column if not exists flower_settings json
 alter table public.flower_jobs enable row level security;
 drop policy if exists "flower jobs admin" on public.flower_jobs;
 create policy "flower jobs admin" on public.flower_jobs for all using (is_admin()) with check (is_admin());
+-- Signed-in people can reach the table; the policy above keeps it to admins
+grant select, insert, update, delete on public.flower_jobs to authenticated;
 
 create or replace function public.touch_flower_job() returns trigger language plpgsql as $$
 begin
