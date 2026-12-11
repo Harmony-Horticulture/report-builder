@@ -910,7 +910,7 @@
           <summary>
             <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}${R.photosOf(it).length > 1 ? `<i class="ps-more">+${R.photosOf(it).length - 1}</i>` : ""}</span>
             <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || (entry ? "New observation" : "New item"))}</span>
-              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? "Approval needed" : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? (it.owner_decision ? (it.owner_decision.decision === "approved" ? "Approved" : "Declined") : "Approval needed") : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
             <button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark complete"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>
           </summary>
           <div class="punch-body">
