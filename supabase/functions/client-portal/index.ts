@@ -11,7 +11,13 @@
 //   { action: "decide", report_id, item_id, decision, note, item_text, app_url }
 //       A signed-in client approves or declines an item that needs the
 //       owner's approval (decision "" takes the answer back). The
-//       consultant who wrote the report gets an email with the answer.
+//       consultant, Kasey and accounting get ONE email per sitting with
+//       every answer: right away once nothing on the report is waiting,
+//       otherwise after 10 quiet minutes (see "digest").
+//   { action: "digest" }  (header x-digest-key = the vault secret
+//       'approval_digest_key', checked by approval_digest_key_ok())
+//       The 5-minute check (supabase/15_approval_digest.sql) sends the
+//       summaries for owners who stopped answering.
 //   { action: "link", email, app_url }
 //       Anyone (the portal's sign-in page). If the email has client
 //       access, emails a fresh sign-in link; the answer is the same
@@ -20,7 +26,7 @@
 //
 // Deploy with "Verify JWT" off (clients aren't signed in yet).
 // Secrets: the same GMAIL_APP_PASSWORD (and optional GMAIL_USER and
-// APP_URL) as send-report.
+// APP_URL, REPORT_CC) as send-report.
 // =====================================================================
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -60,7 +66,88 @@ function mailer() {
   return { mailbox, transport: nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: mailbox, pass } }) };
 }
 
-// The owner approves or declines an item; the consultant hears about it
+// Items on a report still waiting for the owner's answer
+// deno-lint-ignore no-explicit-any
+function waitingCount(content: any, answered: { item_id: string }[]): number {
+  const done = new Set(answered.map((a) => a.item_id));
+  const keys = new Set<string>();
+  for (const sec of Object.values(content || {}) as any[]) {
+    for (const it of (sec && Array.isArray(sec.items) ? sec.items : [])) {
+      const key = String(it.from || it.id);
+      if (it.approval === "yes" && it.status !== "done" && !it.owner_decision && !done.has(key)) keys.add(key);
+    }
+  }
+  return keys.size;
+}
+
+// The owner's answers on one report, in one email to the consultant who
+// wrote it, copied to Kasey and accounting (REPORT_CC, same as reports).
+// Claims the unsent answers first, so an answer is never emailed twice.
+// deno-lint-ignore no-explicit-any
+async function sendSummary(admin: any, reportId: string, app: string) {
+  const m = mailer();
+  if (!m) return;
+  const { data: rows } = await admin.from("report_approvals").update({ notified_at: new Date().toISOString() })
+    .eq("report_id", reportId).is("notified_at", null).select("item_id, item_text, decision, note, decided_name, decided_at, decided_by");
+  if (!rows || !rows.length) return;
+  try {
+    const { data: r } = await admin.from("reports").select("id, consultant, property, client_name, type_name, report_date, user_id").eq("id", reportId).maybeSingle();
+    if (!r) return;
+    let to = String(r.consultant?.email || "").trim().toLowerCase();
+    if (!EMAIL.test(to) && r.user_id) {
+      const { data: p } = await admin.from("profiles").select("email").eq("id", r.user_id).maybeSingle();
+      to = String(p?.email || "").trim().toLowerCase();
+    }
+    const cc = [...new Set((Deno.env.get("REPORT_CC") || "kasey@harmonyhorticulture.com, accounting@harmonyhorticulture.com")
+      .split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => EMAIL.test(x)))].filter((x) => x !== to);
+    if (!EMAIL.test(to)) { to = cc.shift() || ""; }
+    if (!to) return;
+    // deno-lint-ignore no-explicit-any
+    const list = (rows as any[]).sort((a, b) => String(a.decided_at).localeCompare(String(b.decided_at)));
+    const ok = list.filter((x) => x.decision === "approved"), no = list.filter((x) => x.decision !== "approved");
+    const name = list.map((x) => x.decided_name).find((x) => x) || "The owner";
+    let replyTo = "";
+    const by = list.map((x) => x.decided_by).find((x) => x);
+    if (by) { const { data: cl } = await admin.from("client_logins").select("email").eq("user_id", by).limit(1).maybeSingle(); replyTo = cl?.email || ""; }
+    const property = r.property || r.client_name;
+    const n = (k: number) => `${k} ${k === 1 ? "item" : "items"}`;
+    const all = (k: number, w: string) => (k === 1 ? w[0].toUpperCase() + w.slice(1) : k === 2 ? `Both ${w}` : `All ${k} ${w}`);
+    const status = !no.length ? all(ok.length, "approved") : !ok.length ? all(no.length, "declined") : `${ok.length} approved, ${no.length} declined`;
+    const lead = !no.length ? `${name} approved ${ok.length === 1 ? "this item" : `all ${ok.length} items`}.` : !ok.length ? `${name} declined ${no.length === 1 ? "this item" : `all ${no.length} items`}.` : `${name} approved ${n(ok.length)} and declined ${n(no.length)}.`;
+    const row = (x: any) => {
+      const yes = x.decision === "approved";
+      return `<tr><td style="padding:10px 12px;border-bottom:1px solid #EEEEEE;vertical-align:top;width:110px;"><span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#FFFFFF;background:${yes ? "#009344" : "#F065A5"};">${yes ? "&#10003; Approved" : "&#10005; Declined"}</span></td>
+<td style="padding:10px 12px;border-bottom:1px solid #EEEEEE;font-size:15px;line-height:1.5;">${esc(x.item_text || "(item)")}${x.note ? `<div style="margin-top:4px;font-size:13px;color:#595959;"><b>Note:</b> ${esc(x.note)}</div>` : ""}</td></tr>`;
+    };
+    const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F2F2F2;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F2F2;padding:24px 12px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#1A1A1A;"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:10px;overflow:hidden;">
+  <tr><td style="padding:24px 28px 18px;border-bottom:3px solid #8AC641;"><img src="${esc(app)}assets/logo.png" width="150" alt="Harmony Horticulture" style="display:block;width:150px;height:auto;border:0;"></td></tr>
+  <tr><td style="padding:28px 28px 8px;">
+    <p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Owner answer &middot; ${esc(status)}</p>
+    <h1 style="margin:0 0 18px;color:#5F351B;font-size:22px;font-weight:300;letter-spacing:1px;text-transform:uppercase;">${esc(property)}</h1>
+    <p style="margin:0 0 16px;font-size:15px;line-height:1.55;"><b>${esc(lead)}</b> From the ${esc(r.type_name)} of ${esc(r.report_date)}:</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 18px;">${[...no, ...ok].map(row).join("")}</table>
+    ${no.length ? `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">For a decline, read the note and follow up with the owner.</p>` : ""}
+    ${ok.length ? `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">Approved work can be scheduled.</p>` : ""}
+    <p style="margin:0 0 22px;font-size:13px;color:#595959;">Every answer is on the report's review screen in <a href="${esc(app)}#/review/${esc(r.id)}" style="color:#009344;">Reports</a>. Reply to this email to reach the owner.</p>
+  </td></tr>
+  <tr><td style="padding:0 28px 22px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture</div></td></tr>
+</table></td></tr></table></body></html>`;
+    const text = `${lead}\nFrom the ${r.type_name} for ${property} (${r.report_date}):\n\n${[...no, ...ok].map((x) => `${x.decision === "approved" ? "APPROVED" : "DECLINED"}: ${x.item_text || "(item)"}${x.note ? `\n  Note: ${x.note}` : ""}`).join("\n")}\n\nSee every answer in Reports: ${app}#/review/${r.id}`;
+    await m.transport.sendMail({
+      from: { name: "Harmony Horticulture", address: m.mailbox }, to, cc: cc.length ? cc : undefined, replyTo: replyTo || undefined,
+      subject: `Owner answer: ${status} · ${property}`,
+      html, text,
+    });
+  } catch (e) {
+    // Not sent: free the answers so the next check tries again
+    console.error("approval summary", e);
+    await admin.from("report_approvals").update({ notified_at: null }).eq("report_id", reportId).in("item_id", rows.map((x: any) => x.item_id));
+  }
+}
+
+// The owner approves or declines an item; the team hears about it
 // deno-lint-ignore no-explicit-any
 async function decide(url: string, admin: any, req: Request, body: any, app: string) {
   const asCaller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
@@ -76,30 +163,12 @@ async function decide(url: string, admin: any, req: Request, body: any, app: str
   if (error) return json({ error: /not found/i.test(error.message) ? "That report isn't available to you." : "Couldn't save your answer. Please try again." }, 400);
   if (!decision) return json({ ok: true });
 
-  // Tell the consultant who wrote the report (best effort: the answer is saved either way)
+  // One email per sitting: send now if nothing on this report is still
+  // waiting; otherwise the 5-minute check sends it once they go quiet.
   try {
-    const { data: r } = await admin.from("reports").select("id, consultant, property, client_name, type_name, report_date").eq("id", body.report_id).maybeSingle();
-    const { data: who } = await asCaller.auth.getUser();
-    const { data: login } = await admin.from("client_logins").select("full_name, email").eq("user_id", who?.user?.id).limit(1).maybeSingle();
-    const to = r?.consultant?.email;
-    const m = mailer();
-    if (r && to && m) {
-      const name = login?.full_name || login?.email || "The client";
-      const property = r.property || r.client_name;
-      const verb = decision === "approved" ? "approved" : "declined";
-      const html = `<div style="font-family:Montserrat,Arial,sans-serif;max-width:560px;color:#1A1A1A">
-<p style="margin:0 0 6px;color:#F065A5;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Owner ${esc(verb)}</p>
-<h2 style="margin:0 0 16px;color:#5F351B;font-weight:300;text-transform:uppercase;letter-spacing:1px;">${esc(property)}</h2>
-<p style="font-size:15px;line-height:1.55;"><b>${esc(name)}</b> ${esc(verb)} this item on the ${esc(r.type_name)} of ${esc(r.report_date)}:</p>
-<p style="font-size:15px;line-height:1.55;padding:10px 14px;background:${decision === "approved" ? "#EEF7E6" : "#FDEAF2"};border-left:4px solid ${decision === "approved" ? "#009344" : "#F065A5"};border-radius:6px;">${esc(itemText || "(item)")}</p>
-${note ? `<p style="font-size:15px;line-height:1.55;"><b>Their note:</b> ${esc(note)}</p>` : ""}
-<p style="font-size:13px;color:#595959;">You can see every answer on the report's review screen in <a href="${esc(app)}#/review/${esc(r.id)}" style="color:#009344;">Reports</a>.</p></div>`;
-      await m.transport.sendMail({
-        from: { name: "Harmony Horticulture", address: m.mailbox }, to, replyTo: login?.email || undefined,
-        subject: `Owner ${verb}: ${property}`,
-        html, text: `${name} ${verb} this item on the ${r.type_name} for ${property} (${r.report_date}):\n\n${itemText}\n\n${note ? "Their note: " + note + "\n\n" : ""}See every answer in Reports: ${app}#/review/${r.id}`,
-      });
-    }
+    const { data: r } = await admin.from("reports").select("id, content").eq("id", body.report_id).maybeSingle();
+    const { data: answered } = await admin.from("report_approvals").select("item_id").eq("report_id", body.report_id);
+    if (r && waitingCount(r.content, answered || []) === 0) await sendSummary(admin, String(body.report_id), app);
   } catch (e) { console.error("decision email", e); }
   return json({ ok: true });
 }
@@ -115,6 +184,17 @@ Deno.serve(async (req) => {
     const app = baseUrl(body.app_url);
     if (!app) return json({ error: "Missing app address." }, 400);
     if (body.action === "decide") return await decide(url, admin, req, body, app);
+    // The 5-minute check: summaries for owners who stopped answering
+    if (body.action === "digest") {
+      const { data: okKey } = await admin.rpc("approval_digest_key_ok", { p_key: req.headers.get("x-digest-key") || "" });
+      if (okKey !== true) return json({ error: "Not allowed." }, 401);
+      const { data: due } = await admin.from("report_approvals").select("report_id, decided_at").is("notified_at", null);
+      const latest = new Map<string, number>();
+      for (const d of due || []) latest.set(d.report_id, Math.max(latest.get(d.report_id) || 0, new Date(d.decided_at).getTime()));
+      let sent = 0;
+      for (const [id, t] of latest) if (Date.now() - t >= 10 * 60 * 1000) { await sendSummary(admin, id, app); sent++; }
+      return json({ ok: true, sent });
+    }
     if (!EMAIL.test(email)) return json({ error: "Enter a valid email address." }, 400);
 
     let greetName = "";
