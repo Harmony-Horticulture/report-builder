@@ -1960,7 +1960,7 @@
       <div class="page-head"><div><p class="eyebrow">Admin</p><h1>Clients</h1></div></div>
       <div class="card">
         <h2>Add a client</h2>
-        <p class="small muted">Clients are shared with the Time Tracker, so a new client shows up there too. To update the whole list from QuickBooks, use Lists → Clients in the <a href="${esc((window.HH_CONFIG && window.HH_CONFIG.TIME_TRACKER_URL) || "https://harmony-horticulture.github.io/time-tracker/")}" target="_blank" rel="noopener">Time Tracker</a>.</p>
+        <p class="small muted">Clients are shared with the Time Tracker, so a new client shows up there too. To update the whole list from QuickBooks, use Lists → Clients in the <a href="${esc((window.HH_CONFIG && window.HH_CONFIG.TIME_TRACKER_URL) || "https://harmony-horticulture.github.io/time-tracker/")}">Time Tracker</a>.</p>
         <div class="grid4">
           <div class="field"><label for="ncName">Client name</label><input id="ncName" placeholder="e.g. Smith Residence"></div>
           <div class="field"><label for="ncContact">Contact name</label><input id="ncContact"></div>
