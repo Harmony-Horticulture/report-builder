@@ -413,7 +413,12 @@
     const followup = notes.length > 1 ? String((src[notes[notes.length - 1].key] || {}).text || "") : "";
     const itemSec = (r.sections || []).find((s) => s.kind === "punchlist");
     const all = itemSec ? ((src[itemSec.key] || {}).items || []).filter(itemHasContent) : [];
-    const items = includes(r, "done") ? all : all.filter(isOpen);
+    // Priority 1 first, then 2, 3 and so on (Future last, no priority after
+    // that); within a priority the soonest due date first, finished items last
+    const items = (includes(r, "done") ? all : all.filter(isOpen)).map((it, i) => [it, i])
+      .sort(([a, i], [b, j]) => tierRank(a.tier) - tierRank(b.tier) || (a.status === "done") - (b.status === "done") ||
+        dueRank(a).localeCompare(dueRank(b)) || String(a.month || "9999").localeCompare(String(b.month || "9999")) || i - j)
+      .map(([it]) => it);
     const copy = JSON.parse(JSON.stringify(r));
     const content = {};
     for (const k of Object.keys(copy.content || {})) if (k.startsWith("_")) content[k] = copy.content[k];
