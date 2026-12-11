@@ -56,7 +56,9 @@
     // approve in the client portal; the link to it is under the report.
     if (R.approvalItems(data.report).size) {
       R.addApprovals(body, data.report, out.approvals || [], false);
-      if (!part) body.insertAdjacentHTML("beforeend", `<p class="vportal no-print">To approve or decline items, <a href="portal.html">sign in to your Harmony Horticulture reports</a>.</p>`);
+      // Every copy points to the portal, opened on this report
+      const to = data.report.id ? `portal.html#/r/${encodeURIComponent(data.report.id)}` : "portal.html";
+      body.insertAdjacentHTML("beforeend", `<p class="vportal no-print">To approve or decline items, <a href="${to}">sign in to approve</a>.</p>`);
     }
   }
   function askCode(msg, locked) {
