@@ -386,3 +386,27 @@ a.home-link { display: block; line-height: 0; }
 .approvals-list .tag.wait { background: #FFF8E6; color: #5F351B; }
 .approvals-list .tag.ok { background: #E3F3E8; color: #00702F; }
 .approvals-list .tag.no { background: #FDEAF2; color: #8A1D52; }
+/* Assessment: two steps (observations, then who gets what) */
+.steps { display: flex; gap: 8px; margin: 0 0 16px; }
+.steps .step { flex: 1; margin: 0; background: var(--white); color: #5F351B; border: 1px solid #D9C9BC; border-radius: 10px; padding: 10px 12px; text-align: left; font-weight: 600; }
+.steps .step b { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 12px; background: #EFEDEA; margin-right: 6px; }
+.steps .step.on { border-color: #009344; box-shadow: inset 0 0 0 1px #009344; }
+.steps .step.on b { background: #009344; color: #fff; }
+.step-nav { justify-content: space-between; align-items: center; margin-top: 8px; }
+.layout-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.layout-seg button { margin: 0; }
+.include-list { display: grid; gap: 10px; }
+.include-row { display: flex; align-items: flex-start; margin: 0; }
+.include-row input { margin-top: 3px; }
+.include-row span { display: flex; flex-direction: column; }
+/* Several photos on one item */
+.multi-box { justify-content: flex-start; }
+.pthumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
+.pthumbs.n1 { grid-template-columns: 1fr; }
+.pthumbs.n2 { grid-template-columns: 1fr 1fr; }
+.pthumb { position: relative; }
+.pthumb img, .photo-box.small-box .pthumb img { width: 100%; height: 96px; max-height: none; object-fit: cover; border-radius: 6px; display: block; }
+.pthumbs.n1 .pthumb img { height: 150px; object-fit: contain; }
+.pthumb-del { position: absolute; top: 4px; right: 4px; margin: 0; width: 26px; height: 26px; padding: 0; border-radius: 13px; background: rgba(0,0,0,0.6); color: #fff; font-size: 0.75rem; line-height: 26px; }
+.ps-thumb { position: relative; }
+.ps-more { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,0.65); color: #fff; font-style: normal; font-size: 0.65rem; font-weight: 700; border-radius: 6px; padding: 0 4px; }

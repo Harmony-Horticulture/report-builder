@@ -74,16 +74,16 @@
     for (const sec of report.sections || []) {
       const c = (report.content || {})[sec.key];
       if (!c || !c.items) continue;
-      for (const it of c.items) {
-        if (!it.photo) continue;
-        let dataUrl = it.photo.dataUrl;
+      for (const it of c.items) for (const ph of R.photosOf(it)) {
+        if (map.has(ph.id)) continue;
+        let dataUrl = ph.dataUrl;
         if (!dataUrl) {
-          const url = await photoUrl(it.photo);
+          const url = await photoUrl(ph);
           if (!url) continue;
           dataUrl = await fetchAsDataUrl(url);
         }
-        const size = it.photo.w && it.photo.h ? { w: it.photo.w, h: it.photo.h } : await imageSize(dataUrl);
-        map.set(it.photo.id, await shrink(dataUrl, size));
+        const size = ph.w && ph.h ? { w: ph.w, h: ph.h } : await imageSize(dataUrl);
+        map.set(ph.id, await shrink(dataUrl, size));
       }
     }
     return map;
@@ -177,6 +177,19 @@
         })],
       });
     }
+    // The other photos of an item, small and side by side under the first
+    function pictureRow(list, maxW, maxH, alt) {
+      const each = Math.floor((maxW - 8 * (Math.min(list.length, 3) - 1)) / Math.min(list.length, 3));
+      const runs = [];
+      list.forEach((p, i) => {
+        const sz = fit(p.w, p.h, each, maxH);
+        if (i) runs.push(t(i % 3 === 0 ? "" : " "));
+        if (i && i % 3 === 0) runs.push(new d.TextRun({ break: 1 }));
+        runs.push(new d.ImageRun({ type: /^data:image\/png/.test(p.dataUrl) ? "png" : "jpg", data: dataUrlToBytes(p.dataUrl),
+          transformation: { width: Math.round(sz.w), height: Math.round(sz.h) }, altText: { title: alt, description: alt, name: alt } }));
+      });
+      return new d.Paragraph({ spacing: { before: 60, after: 0 }, children: runs });
+    }
     // Brown label cell + light gray body cell, like the "Peace of Mind" box in the sample
     function labelBox(rows, labelW = 2300) {
       return new d.Table({
@@ -238,7 +251,8 @@
         const maxW = Math.floor((photoCol - 240) / PX), maxH = sec.kind === "photos" ? 300 : 280;
         const items = visibleItems(sec, c);
         items.forEach((it, n) => {
-          const p = it.photo ? photos.get(it.photo.id) : null;
+          const all = R.photosOf(it).map((x) => photos.get(x.id)).filter(Boolean);
+          const p = all[0] || null, rest = all.slice(1);
           const name = sec.kind === "photos" ? `Photo ${n + 1}` : `Observation ${n + 1}`;
           const text = [kicker(name)];
           if (R.tierFull(it.tier)) text.push(new d.Paragraph({ style: "HHBody", spacing: { before: 0, after: 80 }, children: [t("Priority: ", { bold: true, color: BROWN }), t(R.tierFull(it.tier), { bold: true, color: PINK })] }));
@@ -253,7 +267,7 @@
           const cells = p
             ? [
                 new d.TableCell({ width: { size: photoCol, type: d.WidthType.DXA }, margins: { top: 160, bottom: 200, left: 0, right: 240 }, borders: { bottom: rowBorder, top: none, left: none, right: none },
-                  children: [picture(p, maxW, maxH, `${name}, ${property}`)] }),
+                  children: [picture(p, maxW, rest.length ? Math.round(maxH * 0.75) : maxH, `${name}, ${property}`), ...(rest.length ? [pictureRow(rest, maxW, 90, `${name}, ${property}`)] : [])] }),
                 new d.TableCell({ width: { size: CONTENT_W - photoCol, type: d.WidthType.DXA }, margins: { top: 160, bottom: 200, left: 0, right: 0 }, borders: { bottom: rowBorder, top: none, left: none, right: none },
                   children: text }),
               ]
@@ -268,7 +282,10 @@
 
       if (sec.kind === "punchlist") {
         // Compact table per inspection date: photo, task (with notes), priority, assigned to, status
-        const COLS = [1600, CONTENT_W - 1600 - 1150 - 1250 - 1050 - 1100, 1150, 1250, 1050, 1100];
+        // Executive Summary (compact): one list per person, no photo or assigned column
+        const compact = !!sec.compact;
+        const by = sec.by || (report.content || {})._punchSort;
+        const COLS = compact ? [CONTENT_W - 1150 - 1050 - 1100, 1150, 1050, 1100] : [1600, CONTENT_W - 1600 - 1150 - 1250 - 1050 - 1100, 1150, 1250, 1050, 1100];
         const pad = { top: 70, bottom: 70, left: 90, right: 90 };
         const small = (text, o = {}) => new d.Paragraph({ style: "HHBody", spacing: { after: 0 }, children: [t(text, { size: 17, ...o })] });
         const cell = (i, children, o = {}) => new d.TableCell({ width: { size: COLS[i], type: d.WidthType.DXA }, shading: shade(PANEL), margins: pad, children, ...o });
@@ -276,7 +293,7 @@
           ...(b.type === "li" ? { numbering: { reference: "hh-bullets", level: 0 } } : {}), children: b.runs.map((r) => t(r.text, { bold: r.bold || o.bold, size: o.size || 17, color: o.color })) }));
         const maxW = Math.floor((COLS[0] - 180) / PX), maxH = 90;
         children.push(new d.Paragraph({ style: "HHBody", children: [t(R.punchCounts(c.items), { size: 17, color: GRAY })] }));
-        const map = await mapImage(c.items, c.mapImage, (report.content || {})._punchSort);
+        const map = compact ? null : await mapImage(c.items, c.mapImage, by);
         if (map) {
           children.push(new d.Paragraph({ keepNext: true, spacing: { after: 40 }, children: [new d.ImageRun({ type: /^data:image\/png/.test(map.dataUrl) ? "png" : "jpg", data: dataUrlToBytes(map.dataUrl),
             transformation: { width: Math.round(CONTENT_W / PX), height: Math.round((CONTENT_W / PX) * map.h / map.w) },
@@ -287,25 +304,40 @@
             t("● ", { size: 15, color: "F3A33A" }), t("In progress   ", { size: 15, color: GRAY }),
             t("● ", { size: 15, color: GREEN }), t("Complete", { size: 15, color: GRAY })] }));
         }
-        const nums = R.numberPunch(c.items, (report.content || {})._punchSort);
-        for (const g of R.groupPunch(c.items, (report.content || {})._punchSort)) {
+        const nums = R.numberPunch(c.items, by);
+        let run = 0;
+        for (const g of R.groupPunch(c.items, by)) {
           children.push(kicker(g.title));
-          const head = new d.TableRow({ tableHeader: true, cantSplit: true, children: ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].map((h, i) =>
+          const head = new d.TableRow({ tableHeader: true, cantSplit: true, children: (compact ? ["Item", "Priority", "Due", "Status"] : ["Photo", "Item", "Priority", "Assigned", "Due", "Status"]).map((h, i) =>
             new d.TableCell({ width: { size: COLS[i], type: d.WidthType.DXA }, shading: shade(BROWN), margins: pad,
               children: [small(h, { bold: true, color: "FFFFFF" })] })) });
           const rows = [head];
           g.items.forEach((it) => {
             const p = it.photo ? photos.get(it.photo.id) : null;
             const body = [];
-            body.push(new d.Paragraph({ style: "HHBody", spacing: { after: 20 }, children: [t(`#${nums.get(it.id)}`, { size: 15, bold: true, color: PINK })] }));
+            run += 1;
+            body.push(new d.Paragraph({ style: "HHBody", spacing: { after: 20 }, children: [t(`#${compact ? run : nums.get(it.id)}`, { size: 15, bold: true, color: PINK })] }));
             if (String(it.text || "").trim()) body.push(...smallRich(it.text, { size: 18, bold: true }));
-            if (String(it.note || "").trim()) body.push(...smallRich(it.note, { color: GRAY }));
+            if (String(it.note || "").trim() && !compact) body.push(...smallRich(it.note, { color: GRAY }));
             const tags = R.punchTags(it);
+            if (it.month && it.status !== "done") tags.unshift(`Planned for ${R.monthLabel(it.month)}`);
+            const morePics = R.photosOf(it).length - (compact ? 0 : 1);
+            if (morePics > 0) tags.push(compact ? (morePics === 1 ? "Photo in the online report" : `${morePics} photos in the online report`) : `+${morePics} more photo${morePics === 1 ? "" : "s"} in the online report`);
             if (tags.length) body.push(small(tags.join("  ·  "), { size: 15, color: BROWN, italics: true }));
             if (R.mapUrl(it.loc)) body.push(new d.Paragraph({ style: "HHBody", spacing: { after: 0 }, children: [new d.ExternalHyperlink({ link: R.mapUrl(it.loc),
               children: [t("View on map", { size: 15, color: GREEN, underline: {} })] })] }));
             if (!body.length) body.push(small(""));
             const st = it.status || "open";
+            const stColor = { bold: st !== "open", color: st === "done" ? GREEN : st === "progress" ? "B26B00" : TEXT };
+            if (compact) {
+              rows.push(new d.TableRow({ cantSplit: true, children: [
+                cell(0, body),
+                cell(1, [small(R.tierShort(it.tier))]),
+                cell(2, [small(R.dueLabel(it), /overdue/.test(R.dueLabel(it)) ? { bold: true, color: PINK } : {})]),
+                cell(3, [small(R.statusLabel(st), stColor)]),
+              ] }));
+              return;
+            }
             rows.push(new d.TableRow({ cantSplit: true, children: [
               cell(0, [p ? picture(p, maxW, maxH, `Punch list item, ${property}`) : small("")]),
               cell(1, body),
@@ -530,7 +562,8 @@
       if (sec.kind === "observations" || sec.kind === "photos") {
         const PW = sec.kind === "photos" ? 250 : 220, PH = sec.kind === "photos" ? 300 : 260, GAP = 16;
         for (const it of visibleItems(sec, c)) {
-          const p = it.photo ? photos.get(it.photo.id) : null;
+          const all = R.photosOf(it).map((x) => photos.get(x.id)).filter(Boolean);
+          const p = all[0] || null, rest = all.slice(1, 4);
           const tx = p ? M + PW + GAP : M, tw = p ? CW - PW - GAP : CW;
           const parts = [];
           if (R.tierFull(it.tier)) parts.push(["Priority:", `**${R.tierFull(it.tier)}**`]);
@@ -542,14 +575,20 @@
           if (R.itemStatusLine(it)) parts.push([null, R.itemStatusLine(it)]);
           const textH = parts.reduce((h, [l, t]) => h + (l ? 15 : 0) + richHeight(t, tw), 0);
           let size = null;
-          if (p) size = fit(p.w, p.h, PW, PH);
-          const blockH = Math.max(size ? size.h : 0, textH);
+          if (p) size = fit(p.w, p.h, PW, rest.length ? Math.round(PH * 0.72) : PH);
+          // The other photos, small and side by side under the first
+          const cols = Math.max(1, rest.length), TW3 = (PW - (cols - 1) * 4) / cols;
+          const thumbs = rest.map((x) => ({ x, s: fit(x.w, x.h, TW3, 110) }));
+          const thumbH = thumbs.length ? 4 + Math.max(...thumbs.map((q) => q.s.h)) : 0;
+          if (size) size.full = size.h + thumbH;
+          const blockH = Math.max(size ? size.full : 0, textH);
           // Start the block on a new page if it won't fit, so photos are never split
           if (y + Math.min(blockH, BOTTOM - M) > BOTTOM) newPage();
           const top = y;
           if (p) doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", M, top, size.w, size.h, undefined, "FAST");
+          thumbs.forEach((q, i) => doc.addImage(q.x.dataUrl, /^data:image\/png/.test(q.x.dataUrl) ? "PNG" : "JPEG", M + i * (TW3 + 4), top + size.h + 4, q.s.w, q.s.h, undefined, "FAST"));
           for (const [l, t] of parts) { if (l) label(l, tx); writeRich(t, tx, tw); }
-          if (p && doc.getCurrentPageInfo().pageNumber === doc.getNumberOfPages() && y < top + size.h) y = top + size.h;
+          if (p && doc.getCurrentPageInfo().pageNumber === doc.getNumberOfPages() && y < top + size.full) y = top + size.full;
           y += 10;
           ensure(14);
           doc.setDrawColor(226, 226, 226); doc.setLineWidth(0.5); doc.line(M, y, M + CW, y);
@@ -559,19 +598,23 @@
 
       if (sec.kind === "punchlist") {
         // Compact table per inspection date (same columns as Word)
-        const COLS = [78, 0, 58, 64, 54, 58], GAP = 2, PAD = 6, SZ = 8.5, LEAD = 11;
-        COLS[1] = CW - COLS[0] - COLS[2] - COLS[3] - COLS[4] - COLS[5] - 5 * GAP;
-        const xs = COLS.reduce((a, w, i) => (a.push(i ? a[i - 1] + COLS[i - 1] + GAP : M), a), []);
+        // Executive Summary (compact): one list per person, no photo or assigned
+        // column. Kept as the same six columns with photo and assigned at zero width.
+        const compact = !!sec.compact;
+        const by = sec.by || (report.content || {})._punchSort;
+        const COLS = compact ? [0, 0, 64, 0, 60, 64] : [78, 0, 58, 64, 54, 58], GAP = 2, PAD = 6, SZ = 8.5, LEAD = 11;
+        COLS[1] = CW - COLS[0] - COLS[2] - COLS[3] - COLS[4] - COLS[5] - (compact ? 3 : 5) * GAP;
+        const xs = COLS.reduce((a, w, i) => (a.push(i ? a[i - 1] + COLS[i - 1] + (COLS[i - 1] ? GAP : 0) : M), a), []);
         const PH = 64;
         const headRow = () => {
           fill(BROWN); doc.rect(M, y, CW, 18, "F");
           font("bold"); doc.setFontSize(8.5); color("FFFFFF");
-          ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].forEach((h, i) => doc.text(h, xs[i] + PAD, y + 12));
+          ["Photo", "Item", "Priority", "Assigned", "Due", "Status"].forEach((h, i) => { if (COLS[i]) doc.text(h, xs[i] + PAD, y + 12); });
           y += 18 + GAP;
         };
         const cellLines = (text, w) => { font("normal"); doc.setFontSize(SZ); return doc.splitTextToSize(String(text || ""), w - 2 * PAD); };
         font("normal"); doc.setFontSize(9); color(GRAY); doc.text(R.punchCounts(c.items), M, y + 8); y += 16;
-        const map = await mapImage(c.items, c.mapImage, (report.content || {})._punchSort);
+        const map = compact ? null : await mapImage(c.items, c.mapImage, by);
         if (map) {
           // Shrink the map to fit the rest of this page when that keeps it a useful size
           let mh = CW * map.h / map.w;
@@ -585,31 +628,37 @@
           part("Pin numbers match the item numbers below."); part("Open", "E8644A"); part("In progress", "F3A33A"); part("Complete", GREEN);
           y += 18;
         }
-        const nums = R.numberPunch(c.items, (report.content || {})._punchSort);
-        for (const g of R.groupPunch(c.items, (report.content || {})._punchSort)) {
+        const nums = R.numberPunch(c.items, by);
+        let run = 0;
+        for (const g of R.groupPunch(c.items, by)) {
           ensure(70);
           font("bold"); doc.setFontSize(9); color(PINK); doc.text(g.title.toUpperCase(), M, y + 9, { charSpace: 0.4 }); y += 15;
           headRow();
           for (const it of g.items) {
-            const p = it.photo ? photos.get(it.photo.id) : null;
+            const p = it.photo && !compact ? photos.get(it.photo.id) : null;
             const size = p ? fit(p.w, p.h, COLS[0] - 2 * PAD, PH) : null;
             const tw = COLS[1] - 2 * PAD;
-            const tags = R.punchTags(it).join("  ·  ");
+            run += 1;
+            const tagList = R.punchTags(it);
+            if (it.month && it.status !== "done") tagList.unshift(`Planned for ${R.monthLabel(it.month)}`);
+            const morePics = R.photosOf(it).length - (compact ? 0 : 1);
+            if (morePics > 0) tagList.push(compact ? (morePics === 1 ? "Photo in the online report" : `${morePics} photos in the online report`) : `+${morePics} more photo${morePics === 1 ? "" : "s"} in the online report`);
+            const tags = tagList.join("  ·  ");
             const task = String(it.text || "").split("\n").map((l) => (/^\s*[-•*]\s/.test(l) || /\*\*/.test(l) || !l.trim() ? l : `**${l.trim()}**`)).join("\n");
             const taskH = task.trim() ? richHeight(task, tw, SZ + 0.5, LEAD) : 0;
-            const noteH = String(it.note || "").trim() ? richHeight(it.note, tw, SZ, LEAD) : 0;
+            const noteH = String(it.note || "").trim() && !compact ? richHeight(it.note, tw, SZ, LEAD) : 0;
             const tagLines = tags ? cellLines(tags, COLS[1]) : [];
-            const assignedLines = cellLines(it.assigned, COLS[3]);
+            const assignedLines = compact ? [] : cellLines(it.assigned, COLS[3]);
             const prioLines = cellLines(R.tierShort(it.tier), COLS[2]);
             const due = R.dueLabel(it), dueLines = cellLines(due, COLS[4]);
             const link = R.mapUrl(it.loc);
             const h = Math.max(size ? size.h + 2 * PAD : 0, 11 + taskH + noteH + (tagLines.length + (link ? 1 : 0)) * 10 + 2 * PAD - 2, assignedLines.length * LEAD + 2 * PAD, dueLines.length * LEAD + 2 * PAD, prioLines.length * LEAD + 2 * PAD, 24);
             if (y + h > BOTTOM) { newPage(); headRow(); }
             const top = y;
-            fill(PANEL); COLS.forEach((w, i) => doc.rect(xs[i], top, w, h, "F"));
+            fill(PANEL); COLS.forEach((w, i) => { if (w) doc.rect(xs[i], top, w, h, "F"); });
             if (p) doc.addImage(p.dataUrl, /^data:image\/png/.test(p.dataUrl) ? "PNG" : "JPEG", xs[0] + PAD, top + PAD, size.w, size.h, undefined, "FAST");
             y = top + PAD - 2;
-            font("bold"); doc.setFontSize(7.5); color(PINK); doc.text(`#${nums.get(it.id)}`, xs[1] + PAD, y + 7); y += 11;
+            font("bold"); doc.setFontSize(7.5); color(PINK); doc.text(`#${compact ? run : nums.get(it.id)}`, xs[1] + PAD, y + 7); y += 11;
             if (taskH) writeRich(task, xs[1] + PAD, tw, SZ + 0.5, LEAD);
             if (noteH) writeRich(it.note, xs[1] + PAD, tw, SZ, LEAD, GRAY);
             if (tagLines.length) { font("normal"); doc.setFontSize(7.5); color(BROWN); tagLines.forEach((l) => { doc.text(l, xs[1] + PAD, y + 7); y += 10; }); }
@@ -640,11 +689,13 @@
         for (const g of R.groupPriorities(c.items)) {
           g.items.forEach((it, i) => {
             const th = richHeight(it.text, CW - TW - 2 - 2 * PAD);
-            const h = Math.max(i === 0 ? 34 : 22, th + 2 * PAD - 4);
+            font("bold"); doc.setFontSize(10);
+            const gl = i === 0 ? doc.splitTextToSize(g.label, TW - 2 * PAD) : [];
+            const h = Math.max(i === 0 ? 20 + gl.length * 12 : 22, th + 2 * PAD - 4);
             if (y + h > BOTTOM) { newPage(); headRow(); }
             fill(PANEL); doc.rect(M, y, TW, h, "F"); doc.rect(M + TW + 2, y, CW - TW - 2, h, "F");
             if (i === 0) {
-              font("bold"); doc.setFontSize(10); color(BROWN); doc.text(g.label, M + PAD, y + 16);
+              font("bold"); doc.setFontSize(10); color(BROWN); gl.forEach((l, k) => doc.text(l, M + PAD, y + 16 + k * 12));
             }
             const save = y; y += PAD - 2;
             writeRich(it.text, M + TW + 2 + PAD, CW - TW - 2 - 2 * PAD);

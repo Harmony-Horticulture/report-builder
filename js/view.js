@@ -81,7 +81,7 @@
         const r = S.demoSharedReport(token, part);
         if (!r) return notFound();
         const urls = {};
-        for (const s of r.sections) for (const it of ((r.content[s.key] || {}).items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
+        for (const ph of R.allPhotos(r)) urls[ph.id] = await S.photoUrl(ph);
         show(r, (p) => urls[p.id] || "", null, async () => X.buildPdf(r, await X.loadPhotos(r, S.photoUrl)));
         return;
       }

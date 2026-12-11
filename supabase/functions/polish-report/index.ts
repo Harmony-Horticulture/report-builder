@@ -34,6 +34,35 @@ const Out = z.object({ fields: z.array(z.object({ id: z.string(), text: z.string
 // changes any number, we keep the consultant's original words.
 const numbers = (s: string) => (s.match(/\d+(?:[.,/]\d+)*/g) || []).sort().join("|");
 
+// ---------------------------------------------------------------------
+// Visit summary: a short draft written from the assessment's items, for
+// the consultant to read and edit. It may only use what's in the items.
+// ---------------------------------------------------------------------
+const SUMMARY_SYSTEM = `You write the visit summary at the top of a client report for Harmony Horticulture, a plant health and landscape consulting company. The reader is the property owner or manager.
+
+You get the property, the visit date and a list of items the consultant recorded (what they saw or what needs doing, notes, priority, who it's assigned to, status, due date, planned month, and whether the owner's approval is needed).
+
+Write 3 to 5 sentences in plain, warm, professional language (no hype, no exclamation marks, no headings, no bullet points): the overall picture of the property, the most important items (Priority 1 first), anything waiting on the owner's decision, and what's planned next. Mention who is handling things only when it helps.
+
+Use only what's in the items. Do not add diagnoses, causes, products, rates, quantities, dates or advice that aren't there. Keep plant names, people's names and numbers exactly as written.`;
+
+const SummaryOut = z.object({ summary: z.string() });
+
+async function summarize(body: { property?: string; date?: string; items?: unknown[] }) {
+  const items = Array.isArray(body.items) ? body.items.slice(0, 150) : [];
+  if (!items.length) return json({ summary: "" });
+  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  const response = await client.messages.parse({
+    model: "claude-opus-5-5",
+    max_tokens: 4000,
+    output_config: { effort: "low", format: zodOutputFormat(SummaryOut) },
+    system: SUMMARY_SYSTEM,
+    messages: [{ role: "user", content: JSON.stringify({ property: String(body.property || "").slice(0, 200), date: String(body.date || "").slice(0, 20), items }).slice(0, 60000) }],
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) return json({ summary: "" });
+  return json({ summary: response.parsed_output.summary.trim() });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -45,7 +74,9 @@ Deno.serve(async (req) => {
     const { data: settings } = await sb.from("report_settings").select("ai_polish_enabled").eq("id", 1).maybeSingle();
     if (!settings?.ai_polish_enabled) return json({ error: "AI polish is turned off. An admin can turn it on in Settings." }, 403);
 
-    const { fields } = await req.json();
+    const body = await req.json();
+    if (body && body.mode === "summary") return await summarize(body);
+    const { fields } = body;
     if (!Array.isArray(fields) || !fields.length) return json({ fields: [] });
     const input = fields.slice(0, 200).map((f: { id: string; text: string }) => ({ id: String(f.id), text: String(f.text).slice(0, 6000) }));
 

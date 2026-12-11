@@ -146,7 +146,7 @@
   // =====================================================================
   const NAV = [
     { route: "dashboard", label: "Dashboard" },
-    { route: "new", label: "New Report" },
+    { route: "new", label: "New Assessment" },
     { route: "profile", label: "Profile" },
     { route: "team", label: "Team", admin: true },
     { route: "clients", label: "Clients", admin: true },
@@ -171,7 +171,7 @@
     const sopsLink = `<a class="nav-link" href="sops.html${S.mode === "demo" ? "?demo" : ""}">SOPs</a>`;
     $("#sideNav").innerHTML += `<div class="nav-label">Apps</div><a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a>${leadsLink}${sopsLink}<a class="nav-link" href="${tt}">Time tracker ↗</a>${isAdmin() ? `<a class="nav-link" href="${tt}#people">People ↗</a>` : ""}`;
     // Phone menu: the field tools first (the rest go under More)
-    const btn = (n) => `<button type="button" data-route="${n.route}">${n.label}</button>`;
+    const btn = (n) => `<button type="button" data-route="${n.route}">${n.route === "new" ? "New" : n.label}</button>`;
     const first = items.filter((n) => ["dashboard", "new"].includes(n.route));
     const rest = items.filter((n) => !["dashboard", "new"].includes(n.route));
     $("#bottomNav").innerHTML = first.map(btn).join("") + `<a class="nav-link" href="${tt}">Time</a>` + sopsLink + rest.map(btn).join("") + (isAdmin() ? `<a class="nav-link" href="leads.html">Leads</a>` : "") + `<a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a>`;
@@ -193,7 +193,8 @@
     if (!state.me.full_name || !state.me.title) { setActive("profile"); return renderProfile(true); }
     try {
       if (route === "new") { setActive("new"); return await startEntry(); }
-      if (route === "report" && id) { setActive("dashboard"); return await renderEditor(id); }
+      if (route === "report" && id) { setActive("dashboard"); return await renderEditor(id, 1); }
+      if (route === "next" && id) { setActive("dashboard"); return await renderEditor(id, 2); }
       if (route === "review" && id) { setActive("dashboard"); return await renderReview(id); }
       if (route === "profile") { setActive("profile"); return renderProfile(false); }
       if (route === "team" && isAdmin()) { setActive("team"); return await renderTeam(); }
@@ -219,7 +220,7 @@
     view.innerHTML = `
       <div class="page-head">
         <div><p class="eyebrow">${isAdmin() ? "Everyone's reports" : "My reports"}</p><h1>Dashboard</h1></div>
-        <button id="newBtn">+ New Report</button>
+        <button id="newBtn">+ New Assessment</button>
       </div>
       <div class="card">
         <div class="filters">
@@ -248,7 +249,7 @@
             </div>
             <div>${statusBadge(r.status)}</div>
           </div>`).join("")
-        : `<p class="muted">${reports.length ? "No reports match these filters." : "No reports yet. Tap New Report to start one."}</p>`;
+        : `<p class="muted">${reports.length ? "No reports match these filters." : "No reports yet. Tap New Assessment to start one."}</p>`;
       $$("[data-open]").forEach((el) => {
         const open = () => go((el.dataset.status === "draft" ? "report/" : "review/") + el.dataset.open);
         el.onclick = open;
@@ -306,13 +307,23 @@
       location.replace("#/report/" + r.id);
     } catch (e) { fail(e); } finally { starting = false; }
   }
-  const layoutTypes = (r) => state.types.filter((t) => t.active !== false || (r && t.id === r.type_id));
-  const layoutType = (r, id) => state.types.find((t) => t.id === (id || r.type_id)) || state.types.find((t) => t.name === r.type_name) || null;
+  // Every kind of report, plus the built-in Executive Summary
+  const layoutTypes = (r) => [...state.types.filter((t) => t.active !== false || (r && t.id === r.type_id)), R.EXEC_TYPE];
+  const layoutType = (r, id) => R.findLayout(state.types, r, id) || R.findLayout(state.types, r);
+  const curLayout = (r) => (layoutType(r) || {}).id || r.type_id;
+  // Pick the kind of report the client gets
+  function setLayout(r, t) {
+    if (t.id === R.EXEC_TYPE.id) r.content._layout = t.id;
+    else { delete r.content._layout; r.type_id = t.id; }
+    r.type_name = t.name;
+  }
   // The report as it will look in a layout ("" = the report's own)
   const laidOut = (r, layoutId) => R.applyLayout(r, layoutType(r, layoutId));
   // What one person on "Who gets this report" receives
   const copyFor = (r, rec) => { const base = laidOut(r, rec.layout); return rec.gets === "mine" ? R.forRecipient(base, rec) : base; };
-  const ownLayout = (r, rec) => !rec.layout || rec.layout === r.type_id;
+  // "as a Punch List", "as an Executive Summary"
+  const aAn = (name) => `as ${/^[aeiou]/i.test(String(name || "")) ? "an" : "a"} ${name}`;
+  const ownLayout = (r, rec) => !rec.layout || rec.layout === curLayout(r);
 
   // =====================================================================
   // Editor (RC-09 to RC-17)
@@ -375,9 +386,10 @@
       <button type="button" class="mic" data-mic="${esc(path)}" title="Dictate" aria-label="Dictate">🎤</button></div></div>`;
   }
 
-  async function renderEditor(id) {
+  async function renderEditor(id, step) {
     const r = await S.getReport(id);
     state.report = r;
+    state.step = R.isEntry(r) ? step || 1 : 1;
     if (r.status === "sent") return renderReview(id);
     r.content = r.content || {};
     for (const s of r.sections) if (!r.content[s.key]) r.content[s.key] = s.kind === "notes" ? { text: "" } : { items: [] };
@@ -395,23 +407,22 @@
     const props = client ? client.properties || [] : [];
     // Photo URLs for thumbnails
     const urls = {};
-    for (const s of r.sections) for (const it of (r.content[s.key].items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
+    for (const ph of R.allPhotos(r)) urls[ph.id] = await S.photoUrl(ph);
 
-    view.innerHTML = `
-      <div class="toolbar">
-        <div><span class="eyebrow">${R.isEntry(r) ? "Report" : esc(r.type_name)}</span> ${statusBadge(r.status)} <span id="savedState" class="saved-state">Saved</span></div>
-        <div class="btn-row">
-          ${S.mode === "demo" || isAdmin() ? `<button class="secondary small" id="sampleBtn" type="button">Fill with sample data</button>` : ""}
-          <button class="secondary small" id="delBtn" type="button">Delete draft</button>
-          <button id="previewBtn" type="button">Preview</button>
-        </div>
-      </div>
-      ${r.version > 1 ? `<div class="notice">This is version ${r.version}. It needs to be sent again once it's ready.</div>` : ""}
+    const entry = R.isEntry(r);
+    const step = entry ? state.step || 1 : 1;
+    const itemsSec = r.sections.find((s) => s.kind === "punchlist");
+    const noteSecs = r.sections.filter((s) => s.kind === "notes");
+    const summarySec = noteSecs[0], followSec = noteSecs.length > 1 ? noteSecs[noteSecs.length - 1] : null;
+    const steps = entry ? `<div class="steps" role="tablist" aria-label="Assessment steps">
+        <button type="button" class="step ${step === 1 ? "on" : ""}" data-step="1" aria-selected="${step === 1}"><b>1</b> Observations</button>
+        <button type="button" class="step ${step === 2 ? "on" : ""}" data-step="2" aria-selected="${step === 2}"><b>2</b> Who gets what</button></div>` : "";
 
+    const detailsCard = `
       <div class="card">
-        <h2>Report details</h2>
-        ${R.isEntry(r) ? `<p class="hint" style="margin-top:-4px">Fill everything in here. On the next screen you choose how the report looks (${esc(layoutTypes(r).map((t) => t.name).join(", "))}) and who gets which version.</p>` : ""}
-        ${canChangeType && !R.isEntry(r) ? `<div class="field"><label for="typeSel">Report type</label><select id="typeSel">${state.types.filter((t) => t.active !== false || t.id === r.type_id).map((t) => `<option value="${esc(t.id)}" ${t.id === r.type_id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><div class="hint">You can switch types until you add notes, photos or priorities.</div></div>` : ""}
+        <h2>${entry ? "Assessment details" : "Report details"}</h2>
+        ${entry ? `<p class="hint" style="margin-top:-4px">Record everything you see here. On the next step you choose who gets a report, which kind, and what's in it. Each person only gets the items assigned to them.</p>` : ""}
+        ${canChangeType && !entry ? `<div class="field"><label for="typeSel">Report type</label><select id="typeSel">${state.types.filter((t) => t.active !== false || t.id === r.type_id).map((t) => `<option value="${esc(t.id)}" ${t.id === r.type_id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><div class="hint">You can switch types until you add notes, photos or priorities.</div></div>` : ""}
         <div class="field">
           <label for="clientSearch">Client / property <span class="req">*</span></label>
           ${client ? `<div class="chosen"><span>${esc(client.name)}</span><button type="button" class="ghost small" id="clearClient">Change</button></div>`
@@ -427,14 +438,56 @@
           <div class="field"><label>Consultant</label><input value="${esc(r.consultant.name)}" disabled></div>
           <div class="field"><label for="hDate">Date</label><input id="hDate" type="date" data-path="head:report_date" value="${esc(r.report_date)}"></div>
         </div>
+      </div>`;
+
+    let body;
+    if (!entry) {
+      body = `${detailsCard}${visitCard(r)}${recipientsCard(r)}
+        ${r.sections.map((s) => sectionEditor(s, r.content[s.key], urls)).join("")}
+        <div class="btn-row" style="justify-content:flex-end"><button id="previewBtn2" type="button">Preview report</button></div>`;
+    } else if (step === 1) {
+      // Step 1: the assessment itself. Who gets it comes later.
+      body = `${detailsCard}${visitCard(r)}
+        ${itemsSec ? sectionEditor({ ...itemsSec, title: "Observations", help: "One item for each thing you saw or that needs doing. Add several photos of the same thing (wide view, close-up) with one note. Set the priority, who it's assigned to, and a month under Plan for if it's for later." }, r.content[itemsSec.key], urls) : ""}
+        <div class="btn-row step-nav"><span class="small muted">${esc(R.punchCounts((r.content[itemsSec && itemsSec.key] || {}).items || []))}</span>
+          <button id="nextStep" type="button">Next: who gets what →</button></div>`;
+    } else {
+      // Step 2: what to do with it. Kind of report, summary, what's in it, who gets it.
+      const cur = curLayout(r);
+      const inc = r.content._include || {};
+      body = `
+        <div class="card">
+          <h2>Kind of report for the client</h2>
+          <p class="sec-help">This is what ${esc(r.contact_name || r.client_name || "the client")} gets. Everyone below can get a different kind, with only their own items. The <b>Executive Summary</b> is a short overview for an owner or property manager: each person's list, decisions waiting and what's coming up, with photos behind a link.</p>
+          <div class="seg layout-seg">${layoutTypes(r).map((t) => `<button type="button" class="small ${t.id === cur ? "" : "secondary"}" data-layout2="${esc(t.id)}" aria-pressed="${t.id === cur}">${esc(t.name)}</button>`).join("")}</div>
+        </div>
+        ${summarySec ? `<div class="card sec-card" id="sec_${esc(summarySec.key)}"><h2>Visit summary</h2>
+          <p class="sec-help">The overall picture, written from your observations. Tap <b>Write it for me</b> for a draft, then change anything.</p>
+          <div class="btn-row" style="margin-bottom:8px"><button type="button" class="secondary small" id="draftSummary">✨ Write it for me</button></div>
+          ${textArea(`sec:${summarySec.key}:text`, r.content[summarySec.key].text, { placeholder: "A few sentences about the visit", rows: 6 })}</div>` : ""}
+        <div class="card"><h2>What to include</h2>
+          <p class="sec-help">Next steps are written for you from the items, so there's nothing to type twice. Turn off anything this client doesn't need.</p>
+          <div class="include-list">${R.INCLUDE.map((x) => `<label class="check include-row"><input type="checkbox" data-include="${esc(x.key)}" ${inc[x.key] !== false ? "checked" : ""}><span><b>${esc(x.label)}</b><span class="small muted">${esc(x.help)}</span></span></label>`).join("")}</div>
+        </div>
+        ${recipientsCard(r)}
+        ${followSec ? `<div class="card sec-card" id="sec_${esc(followSec.key)}"><h2>Anything else</h2><p class="sec-help">Optional: a note at the end (next visit, open questions).</p>
+          ${textArea(`sec:${followSec.key}:text`, r.content[followSec.key].text, { placeholder: "Optional", rows: 3 })}</div>` : ""}
+        <div class="btn-row step-nav"><button type="button" class="secondary" id="backStep">← Back to observations</button>
+          <button id="previewBtn2" type="button">Preview and send</button></div>`;
+    }
+
+    view.innerHTML = `
+      <div class="toolbar">
+        <div><span class="eyebrow">${entry ? "Assessment" : esc(r.type_name)}</span> ${statusBadge(r.status)} <span id="savedState" class="saved-state">Saved</span></div>
+        <div class="btn-row">
+          ${S.mode === "demo" || isAdmin() ? `<button class="secondary small" id="sampleBtn" type="button">Fill with sample data</button>` : ""}
+          <button class="secondary small" id="delBtn" type="button">Delete draft</button>
+          <button id="previewBtn" type="button">Preview</button>
+        </div>
       </div>
-
-      ${visitCard(r)}
-      ${recipientsCard(r)}
-
-      ${r.sections.map((s) => sectionEditor(s, r.content[s.key], urls)).join("")}
-
-      <div class="btn-row" style="justify-content:flex-end"><button id="previewBtn2" type="button">Preview report</button></div>
+      ${steps}
+      ${r.version > 1 ? `<div class="notice">This is version ${r.version}. It needs to be sent again once it's ready.</div>` : ""}
+      ${body}
       <datalist id="assigneeNames">${assigneeOptions(r).map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
 
     bindEditor();
@@ -698,6 +751,17 @@
 
   // Punch list (estate inspections): one compact row per task, tap to edit.
   // Items are grouped by inspection date; open items can come over from last month.
+  // Up to 6 photos on one item (wide view, close-up...), one note for all
+  const MAX_PHOTOS = 6;
+  // "Plan for": this month and the next 12, for the Coming up list
+  function monthOptions(r, it) {
+    const base = String(r.report_date || todayIso()).slice(0, 7);
+    let [y, m] = base.split("-").map(Number);
+    const out = [["", "Now / not planned"]];
+    for (let i = 0; i < 13; i++) { const v = `${y}-${String(m).padStart(2, "0")}`; out.push([v, R.monthLabel(v)]); if (++m > 12) { m = 1; y++; } }
+    if (it.month && !out.some(([v]) => v === it.month)) out.push([it.month, R.monthLabel(it.month)]);
+    return out;
+  }
   const firstLine = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
   // Due date starts as the day the item is added; tap it to change
   // (On the one entry page the due date starts empty: not every item needs one)
@@ -831,21 +895,23 @@
         const st = it.status || "open";
         return `<details class="punch-item st-${esc(st)}" data-pid="${id}" ${state.punchOpen.has(it.id) ? "open" : ""}>
           <summary>
-            <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}</span>
+            <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}${R.photosOf(it).length > 1 ? `<i class="ps-more">+${R.photosOf(it).length - 1}</i>` : ""}</span>
             <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || "New item")}</span>
-              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.approval === "yes" ? "Approval needed" : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? "Approval needed" : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
             <button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark complete"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>
           </summary>
           <div class="punch-body">
-            <div class="photo-box small-box">
-              ${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : `<span class="small muted">Photo (optional)</span>`}
-              <div class="btn-row">
+            <div class="photo-box small-box multi-box">
+              ${R.photosOf(it).length ? `<div class="pthumbs n${Math.min(R.photosOf(it).length, 4)}">${R.photosOf(it).map((ph, pi) => `<div class="pthumb"><img src="${esc(urls[ph.id] || "")}" alt="">
+                  <button type="button" class="pthumb-del" data-delph="${pi}" data-sec="${k}" data-id="${id}" aria-label="Remove this photo">✕</button></div>`).join("")}</div>
+                <div class="hint">${R.photosOf(it).length === 1 ? "Add a close-up or a wide view: one note covers all the photos." : `${R.photosOf(it).length} photos, one note.`}</div>`
+                : `<span class="small muted">Photos (optional). Add a few of the same thing: wide view, close-up.</span>`}
+              ${R.photosOf(it).length < MAX_PHOTOS ? `<div class="btn-row">
                 ${useWebcam()
-                  ? `<button type="button" data-webcam data-sec="${k}" data-id="${id}">${it.photo ? "Retake" : "Camera"}</button>`
-                  : `<label class="btn"><input type="file" accept="image/*" capture="environment" data-photo data-sec="${k}" data-id="${id}">${it.photo ? "Retake" : "Camera"}</label>`}
-                <label class="btn secondary"><input type="file" accept="image/*" data-photo data-sec="${k}" data-id="${id}">${useWebcam() ? "Upload photo" : "Library"}</label>
-              </div>
-              ${it.photo ? `<button type="button" class="ghost small" data-nophoto data-sec="${k}" data-id="${id}">No photo</button>` : ""}
+                  ? `<button type="button" data-webcam data-addcam data-sec="${k}" data-id="${id}">${it.photo ? "+ Camera" : "Camera"}</button>`
+                  : `<label class="btn"><input type="file" accept="image/*" capture="environment" data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Camera" : "Camera"}</label>`}
+                <label class="btn secondary"><input type="file" accept="image/*" multiple data-photo data-addph data-sec="${k}" data-id="${id}">${it.photo ? "+ Library" : useWebcam() ? "Upload photos" : "Library"}</label>
+              </div>` : ""}
               <div class="loc-row">${Geo.has(it.loc)
                 ? `📍 <a href="${esc(Geo.mapUrl(it.loc))}" target="_blank" rel="noopener">Open in Maps</a> <span class="muted">${esc(locNote(it.loc))}</span>
                    <button type="button" class="ghost small" data-lochere data-sec="${k}" data-id="${id}">Update</button><button type="button" class="ghost small" data-locclear data-sec="${k}" data-id="${id}">Remove</button>`
@@ -859,6 +925,7 @@
                 <div class="field"><label>Status</label><select data-path="item:${k}:${id}:status" data-redraw>${opt(STATUS_OPTS, st)}</select></div>
                 <div class="field"><label>Assigned to</label><input data-path="item:${k}:${id}:assigned" data-redraw value="${esc(it.assigned || "")}" list="assigneeNames" placeholder="Name or team" autocomplete="off"></div>
                 <div class="field"><label>Due date</label><input type="date" data-path="item:${k}:${id}:due" data-redraw value="${esc(it.due || "")}"></div>
+                <div class="field"><label>Plan for</label><select data-path="item:${k}:${id}:month" data-redraw>${opt(monthOptions(r, it), it.month || "")}</select></div>
                 <div class="field"><label>Owner approval</label><button type="button" class="appr-toggle ${it.approval === "yes" ? "on" : ""}" data-appr data-sec="${k}" data-id="${id}" aria-pressed="${it.approval === "yes"}"><span class="box" aria-hidden="true">${it.approval === "yes" ? "✓" : ""}</span>Approval required</button></div>
                 ${it.approval === "yes" ? `<div class="field"><label>Who approves</label><select data-path="item:${k}:${id}:approver" data-redraw>${opt(approverOptions(r, it), it.approver || "")}</select>
                   ${it.owner_decision ? `<div class="hint appr-${esc(it.owner_decision.decision)}">${it.owner_decision.decision === "approved" ? "✓ Approved" : "✕ Declined"}${it.owner_decision.decided_name ? ` by ${esc(it.owner_decision.decided_name)}` : ""}${it.owner_decision.decided_at ? ` on ${esc(new Date(it.owner_decision.decided_at).toLocaleDateString())}` : ""}${it.owner_decision.note ? `: “${esc(it.owner_decision.note)}”` : ""}</div>`
@@ -878,7 +945,7 @@
       }).join("");
     }
     html += `<div class="btn-row" style="margin-top:12px"><button type="button" data-addpunch data-sec="${k}">+ Add item</button>
-      <label class="btn secondary" style="margin:0">Add several photos<input type="file" accept="image/*" multiple data-multi data-sec="${k}" style="display:none"></label></div>`;
+      <label class="btn secondary" style="margin:0">New items from photos<input type="file" accept="image/*" multiple data-multi data-sec="${k}" style="display:none"></label></div>`;
     return html;
   }
 
@@ -910,21 +977,27 @@
     const waiting = open.filter((it) => it.approval === "yes" && !it.owner_decision).length;
     if (!(await confirmBox("Bring over open items?", `${open.length} item${open.length === 1 ? " is" : "s are"} still open or in progress on the ${R.niceDate(prev.report_date)} ${listName}${waiting ? `, including ${waiting} still waiting for the owner's approval` : ""}. They'll be added here with their photos, priority, assigned to, approval and status, marked as carried over.`, "Bring them over"))) return;
     toast(`Bringing over ${open.length} item${open.length === 1 ? "" : "s"}…`);
+    const copyPhoto = async (ph) => {
+      try {
+        const url = await S.photoUrl(ph);
+        if (url) return { ...(await S.uploadPhoto(r.id, await (await fetch(url)).blob())), w: ph.w, h: ph.h };
+      } catch (e) { /* keep the item without this photo */ }
+      return null;
+    };
     for (const it of open) {
-      let photo = null;
-      if (it.photo) {
-        try {
-          const url = await S.photoUrl(it.photo);
-          if (url) photo = { ...(await S.uploadPhoto(r.id, await (await fetch(url)).blob())), w: it.photo.w, h: it.photo.h };
-        } catch (e) { /* keep the item without its photo */ }
-      }
-      mine.push({ ...newPunchItem(it.date || prev.report_date), ...it, id: uid(), photo, from: it.from || it.id, carried: it.carried || it.date || prev.report_date });
+      const photos = [];
+      for (const ph of R.photosOf(it)) { const c = await copyPhoto(ph); if (c) photos.push(c); }
+      mine.push({ ...newPunchItem(it.date || prev.report_date), ...it, id: uid(), photo: photos[0] || null, more: photos.slice(1), from: it.from || it.id, carried: it.carried || it.date || prev.report_date });
     }
     scheduleSave(); await redraw();
     toast(`Brought over ${open.length} open item${open.length === 1 ? "" : "s"}.`);
   }
 
   function sectionItems(key) { return state.report.content[key].items; }
+  function addToItem(it, ph) {
+    if (!it.photo) it.photo = ph;
+    else (it.more = it.more || []).push(ph);
+  }
 
   async function redraw() {
     const y = window.scrollY;
@@ -1125,7 +1198,29 @@
       scheduleSave(); await redraw();
     }));
     // Photos (RC-12, RC-14)
-    $$("[data-photo]").forEach((inp) => (inp.onchange = async () => {
+    $$("[data-photo][data-addph]").forEach((inp) => (inp.onchange = async () => {
+      // Punch list / assessment item: add the photos to the item (up to MAX_PHOTOS)
+      const files = Array.from(inp.files || []).sort((a, b) => a.lastModified - b.lastModified);
+      if (!files.length) return;
+      try {
+        const it = sectionItems(inp.dataset.sec).find((x) => x.id === inp.dataset.id);
+        const room = MAX_PHOTOS - R.photosOf(it).length;
+        if (files.length > room) toast(`An item holds ${MAX_PHOTOS} photos, so ${room} ${room === 1 ? "was" : "were"} added.`, true);
+        else toast(`Adding ${files.length === 1 ? "photo" : files.length + " photos"}…`);
+        const locP = !it.photo && wantsLoc(inp.dataset.sec) ? Geo.forPhoto(files[0], inp.hasAttribute("capture")) : null;
+        for (const f of files.slice(0, Math.max(0, room))) addToItem(it, await addPhoto(f));
+        scheduleSave(); await redraw();
+        if (locP) attachLoc(it, locP);
+      } catch (e) { fail(e); }
+    }));
+    $$("[data-delph]").forEach((b) => (b.onclick = async () => {
+      const it = sectionItems(b.dataset.sec).find((x) => x.id === b.dataset.id);
+      const list = R.photosOf(it);
+      list.splice(Number(b.dataset.delph), 1);
+      it.photo = list[0] || null; it.more = list.slice(1);
+      scheduleSave(); await redraw();
+    }));
+    $$("[data-photo]:not([data-addph])").forEach((inp) => (inp.onchange = async () => {
       const file = inp.files && inp.files[0];
       if (!file) return;
       try {
@@ -1144,8 +1239,8 @@
       try {
         toast("Adding photo…");
         const it = sectionItems(b.dataset.sec).find((x) => x.id === b.dataset.id);
-        const locP = wantsLoc(b.dataset.sec) ? Geo.forPhoto(file, true) : null;
-        it.photo = await addPhoto(file);
+        const locP = wantsLoc(b.dataset.sec) && !it.photo ? Geo.forPhoto(file, true) : null;
+        if (b.dataset.addcam !== undefined) addToItem(it, await addPhoto(file)); else it.photo = await addPhoto(file);
         scheduleSave(); await redraw();
         toast("Photo added.");
         if (locP) attachLoc(it, locP);
@@ -1178,11 +1273,26 @@
     $$("[data-mic]").forEach((b) => (b.onclick = () => toggleDictation(b)));
     if (dict) markMic(dict.path, true);
 
-    $("#previewBtn").onclick = $("#previewBtn2").onclick = async () => {
+    $$("[data-step]").forEach((b) => (b.onclick = async () => { await flushSave(); go((b.dataset.step === "2" ? "next/" : "report/") + r.id); }));
+    if ($("#nextStep")) $("#nextStep").onclick = async () => { await flushSave(); go("next/" + r.id); };
+    if ($("#backStep")) $("#backStep").onclick = async () => { await flushSave(); go("report/" + r.id); };
+    $$("[data-layout2]").forEach((b) => (b.onclick = async () => {
+      const t = layoutType(r, b.dataset.layout2);
+      if (!t) return;
+      setLayout(r, t); scheduleSave(); await redraw();
+    }));
+    $$("[data-include]").forEach((el) => (el.onchange = () => {
+      r.content._include = { ...(r.content._include || {}), [el.dataset.include]: el.checked };
+      scheduleSave();
+    }));
+    if ($("#draftSummary")) $("#draftSummary").onclick = () => draftSummary($("#draftSummary"));
+    const toPreview = async () => {
       if (!r.client_id && !r.client_name && !r.property) { toast("Pick the client first.", true); return; }
       await flushSave();
       location.hash = "#/review/" + r.id;
     };
+    $("#previewBtn").onclick = toPreview;
+    if ($("#previewBtn2")) $("#previewBtn2").onclick = toPreview;
     // Made-up content and photos for trying layouts and exports (demo mode and admins)
     const sb = $("#sampleBtn");
     if (sb) sb.onclick = async () => {
@@ -1198,6 +1308,50 @@
       if (!(await confirmBox("Delete this draft?", "The draft and its photos will be removed. This can't be undone.", "Delete", true))) return;
       try { clearTimeout(state.saveTimer); state.dirty = false; await S.deleteReport(r.id); state.report = null; toast("Draft deleted."); go("dashboard"); } catch (e) { fail(e); }
     };
+  }
+
+  // Visit summary: AI writes a draft from the items when an admin has AI
+  // turned on; otherwise the app writes a plain one itself. Either way it's
+  // only a draft in the box, to change before sending.
+  function plainSummary(r, items) {
+    const v = items.filter(R.itemHasContent);
+    if (!v.length) return "";
+    const open = v.filter((it) => (it.status || "open") !== "done");
+    const done = v.length - open.length;
+    const line = (it) => String(it.text || it.note || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
+    const p1 = open.filter((it) => it.tier === "p1").map(line).filter(Boolean);
+    const wait = open.filter((it) => it.approval === "yes" && !it.owner_decision).map(line).filter(Boolean);
+    const later = open.filter((it) => it.month && it.month > String(r.report_date || "").slice(0, 7));
+    const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+    const list = (a) => (a.length > 1 ? `${a.slice(0, -1).map(lower).join(", ")} and ${lower(a[a.length - 1])}` : lower(a[0]));
+    const out = [];
+    out.push(`On ${R.niceDate(r.report_date)} we walked ${r.property || r.client_name || "the property"} and recorded ${v.length} item${v.length === 1 ? "" : "s"}${done ? `, ${done} of them already complete` : ""}.`);
+    if (p1.length) out.push(`The most important ${p1.length === 1 ? "item is" : "items are"} ${list(p1.slice(0, 3))}${p1.length > 3 ? `, plus ${p1.length - 3} more` : ""}.`);
+    if (wait.length) out.push(`We're waiting on your decision for ${wait.length === 1 ? "one item" : `${wait.length} items`}: ${list(wait.slice(0, 3))}.`);
+    if (later.length) out.push(`${later.length === 1 ? "One item is" : `${later.length} items are`} planned for the coming months, listed under Next Steps.`);
+    return out.join(" ");
+  }
+  async function draftSummary(btn) {
+    const r = state.report;
+    const sec = r.sections.find((s) => s.kind === "notes");
+    const itemsSec = r.sections.find((s) => s.kind === "punchlist");
+    const items = itemsSec ? (r.content[itemsSec.key].items || []) : [];
+    if (!items.some(R.itemHasContent)) { toast("Add some observations first.", true); return; }
+    const cur = String(r.content[sec.key].text || "").trim();
+    if (cur && !(await confirmBox("Replace the summary?", "This writes a new draft over what's in the box now.", "Write a new one"))) return;
+    btn.disabled = true; const label = btn.textContent; btn.textContent = "Writing…";
+    let text = "";
+    try {
+      if (S.mode === "live" && state.settings.ai_polish_enabled) {
+        const brief = items.filter(R.itemHasContent).map((it) => ({ what: it.text || "", notes: it.note || "", priority: R.tierShort(it.tier), assigned: it.assigned || "", status: R.statusLabel(it.status), due: it.due || "", planned_month: it.month ? R.monthLabel(it.month) : "", needs_owner_approval: it.approval === "yes" && !it.owner_decision, carried_over: !!it.carried }));
+        text = await S.draftSummary({ property: r.property || r.client_name, date: R.niceDate(r.report_date), items: brief });
+      }
+    } catch (e) { console.warn("AI summary", e); }
+    if (!text) text = plainSummary(r, items);
+    r.content[sec.key].text = text;
+    scheduleSave(); await redraw();
+    toast("Draft written. Read it over and change anything.");
+    btn.disabled = false; btn.textContent = label;
   }
 
   // QuickBooks can hold several addresses in one field; the report needs one
@@ -1385,7 +1539,7 @@
     state.owner = { client: null, approvers: [], approvals: [] };
     try { if ((await loadOwner(r)) && r.status !== "sent") await S.saveReport(r); } catch (e) { /* approvals are extra */ }
     const urls = {};
-    for (const s of r.sections) for (const it of ((r.content[s.key] || {}).items || [])) if (it.photo) urls[it.photo.id] = await S.photoUrl(it.photo);
+    for (const ph of R.allPhotos(r)) urls[ph.id] = await S.photoUrl(ph);
     const sends = await S.listSends(r.id);
     const views = r.status === "sent" || r.share_token ? await S.listViews(r.id) : [];
     const partName = (p) => (p === "portal" ? "the client portal" : p ? ((recipientsOf(r).find((x) => x.id === p) || {}).name || "a team copy") + "'s copy" : "the whole report");
@@ -1398,7 +1552,7 @@
     if (state.viewAs && !teamRecs.some((x) => x.id === state.viewAs)) state.viewAs = "";
     const viewRec = teamRecs.find((x) => x.id === state.viewAs);
     const shown = viewRec ? copyFor(r, viewRec) : laidOut(r);
-    const asLayout = (x) => (entry && !ownLayout(r, x) && layoutType(r, x.layout) ? ` as a ${layoutType(r, x.layout).name}` : "");
+    const asLayout = (x) => (entry && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${aAn(layoutType(r, x.layout).name)}` : "");
     $("#view").innerHTML = `
       <div class="toolbar">
         <div><span class="eyebrow">${esc(shown.type_name)}</span> ${statusBadge(r.status)}${r.version > 1 ? ` <span class="small muted">version ${r.version}</span>` : ""}</div>
@@ -1411,7 +1565,7 @@
           ${sent ? `<button id="resendBtn" type="button" class="secondary">Send again</button>` : `<button id="sendBtn" type="button">Send</button>`}
         </div>
       </div>
-      ${entry ? `<div class="layout-pick"><label>Kind of report</label><div class="seg">${layoutTypes(r).map((t) => `<button type="button" class="${t.id === r.type_id ? "" : "secondary"} small" data-layout="${esc(t.id)}" ${sent ? "disabled" : ""} aria-pressed="${t.id === r.type_id}">${esc(t.name)}</button>`).join("")}</div>
+      ${entry ? `<div class="layout-pick"><label>Kind of report</label><div class="seg">${layoutTypes(r).map((t) => `<button type="button" class="${t.id === curLayout(r) ? "" : "secondary"} small" data-layout="${esc(t.id)}" ${sent ? "disabled" : ""} aria-pressed="${t.id === curLayout(r)}">${esc(t.name)}</button>`).join("")}</div>
         <span class="small muted">${sent ? "Sent reports keep their layout. Edit (new version) to change it." : "This is what the client gets. Switch any time: everything you entered fills in the layout you pick."}</span></div>` : ""}
       ${teamRecs.length ? `<div class="view-as"><label for="viewAs">Showing</label><select id="viewAs">
         <option value="">The whole report (client's copy)</option>
@@ -1442,8 +1596,8 @@
     if (va) va.onchange = () => { state.viewAs = va.value; renderReview(r.id); };
     $$("[data-layout]").forEach((b) => (b.onclick = async () => {
       const t = layoutType(r, b.dataset.layout);
-      if (!t || t.id === r.type_id) return;
-      r.type_id = t.id; r.type_name = t.name;
+      if (!t || t.id === curLayout(r)) return;
+      setLayout(r, t);
       try { await S.saveReport(r); await renderReview(r.id); } catch (e) { fail(e); }
     }));
     if ($("#sendBtn")) $("#sendBtn").onclick = () => openSend(r);
@@ -1614,7 +1768,7 @@
     const how = (x) => [x.email ? esc(x.email) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
     const { m, close } = modal(`
       <h2>Send report</h2>
-      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report${R.isEntry(r) ? ` as a ${esc(r.type_name)}` : ""}</label>
+      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report${R.isEntry(r) ? ` ${esc(aAn(r.type_name))}` : ""}</label>
       <div class="grid2">
         <div class="field"><label for="sTo">Client email</label><input id="sTo" type="email" value="${esc(r.contact_email)}"></div>
         <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
@@ -1625,7 +1779,7 @@
           const n = count(x);
           const ok = (validEmail(x.email) || validPhone(x.phone)) && n !== 0;
           return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
-            <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` as a ${esc(layoutType(r, x.layout).name)}` : ""}<br>
+            <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${esc(aAn(layoutType(r, x.layout).name))}` : ""}<br>
             <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
         }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
       <div class="code-box">
@@ -1681,7 +1835,9 @@
             if (map) snap.content[s.key].mapImage = map.dataUrl;
           }
           for (const s of snap.sections) for (const it of ((snap.content[s.key] || {}).items || [])) {
-            if (it.photo && photos.get(it.photo.id)) it.photo = { id: it.photo.id, w: it.photo.w, h: it.photo.h, dataUrl: photos.get(it.photo.id).dataUrl };
+            const embed = (ph) => (ph && photos.get(ph.id) ? { id: ph.id, w: ph.w, h: ph.h, dataUrl: photos.get(ph.id).dataUrl } : ph);
+            if (it.photo) it.photo = embed(it.photo);
+            if (it.more && it.more.length) it.more = it.more.map(embed);
           }
           const json = new Blob([JSON.stringify({ report: snap, file_name: R.fileBase(rep), sent_at: new Date().toISOString() })], { type: "application/json" });
           const files = [["report.pdf", pdf, "application/pdf"], ["report.json", json, "application/json"]];
@@ -1710,7 +1866,7 @@
             const copy = copyFor(r, x);
             const link = await share(copy, x.id);
             if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, part: x.id, extra: true, type_name: copy.type_name });
-            done.push({ name: x.name, email, phone, what: `the whole report as a ${copy.type_name}`, link, extra: true, type_name: copy.type_name });
+            done.push({ name: x.name, email, phone, what: `the whole report ${aAn(copy.type_name)}`, link, extra: true, type_name: copy.type_name });
           } else {
             const link = await whole();
             if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, extra: true });
@@ -2024,7 +2180,7 @@
           <div class="item-tools"><button type="button" data-sup="${i}" ${i === 0 ? "disabled" : ""}>↑</button><button type="button" data-sdown="${i}" ${i === t.sections.length - 1 ? "disabled" : ""}>↓</button><button type="button" data-sdel="${i}">✕</button></div>
         </div>`).join("")}
         <button type="button" class="secondary small" id="sAdd">+ Add section</button>
-        <label class="check" style="margin-top:14px;display:flex"><input type="checkbox" id="tActive" ${t.active !== false ? "checked" : ""}> Show in the New Report list</label>
+        <label class="check" style="margin-top:14px;display:flex"><input type="checkbox" id="tActive" ${t.active !== false ? "checked" : ""}> Show as a kind of report</label>
         <div id="tErr" class="error-text"></div>
         <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="secondary" data-cancel>Cancel</button><button data-save>Save</button></div>`;
       const sync = () => {
