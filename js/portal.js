@@ -353,7 +353,14 @@
   async function boot() {
     try {
       const session = await D.session();
-      if (!session) return renderSignIn();
+      // A "Sign in to approve" link opens a report (#/r/<id>). Remember it
+      // through sign-in, since the emailed sign-in link lands on the start page.
+      const NEXT = "hh_portal_next";
+      if (!session) {
+        if (/^#\/r\//.test(location.hash)) { try { localStorage.setItem(NEXT, location.hash); } catch (e) { /* private browsing */ } return renderSignIn("Sign in to open this report and approve or decline items."); }
+        return renderSignIn();
+      }
+      try { const next = localStorage.getItem(NEXT); if (next) { localStorage.removeItem(NEXT); if (!location.hash) history.replaceState(null, "", "portal.html" + next); } } catch (e) { /* private browsing */ }
       state.me = await D.me();
       if (!state.me.length) {
         // Signed in, but not as a client: team members go to the team app

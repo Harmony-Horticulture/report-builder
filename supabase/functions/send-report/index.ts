@@ -91,7 +91,32 @@ Deno.serve(async (req) => {
     const locked = !!(report.content && report.content._access_code);
     const privacyUrl = `${appUrl}privacy.html`;
     const lockLine = "This report is private. To open it, you'll need the 6-digit access code we've shared with you separately.";
-    const subject = mine ? `Your items · ${property}` : `Property Report · ${property}`;
+    // Approvers: when this person has a client portal login for the
+    // property and items on the report still need an answer, the email
+    // says so and its first button signs them in to approve (the portal
+    // opens this report once they're signed in).
+    let toApprove = 0;
+    if (!mine && !code_only && report.client_id) {
+      try {
+        const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+        const { data: logins } = await admin.from("client_logins").select("id").eq("client_id", report.client_id).eq("active", true).ilike("email", String(to || "").trim());
+        if (logins && logins.length) {
+          const { data: answered } = await admin.from("report_approvals").select("item_id").eq("report_id", report.id);
+          const done = new Set((answered || []).map((a: { item_id: string }) => a.item_id));
+          const keys = new Set<string>();
+          for (const sec of Object.values(report.content || {}) as any[]) {
+            for (const it of (sec && Array.isArray(sec.items) ? sec.items : [])) {
+              const key = String(it.from || it.id);
+              if (it.approval === "yes" && it.status !== "done" && !it.owner_decision && !done.has(key)) keys.add(key);
+            }
+          }
+          toApprove = keys.size;
+        }
+      } catch (e) { console.error("approval check", e); }
+    }
+    const approveUrl = `${appUrl}portal.html#/r/${report.id}`;
+    const approveLine = `${toApprove} ${toApprove === 1 ? "item on this report needs" : "items on this report need"} your approval before work can start.`;
+    const subject = toApprove ? `Approval needed · ${property}` : mine ? `Your items · ${property}` : `Property Report · ${property}`;
 
     const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F2F2F2;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F2F2;padding:24px 12px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#1A1A1A;">
@@ -104,6 +129,13 @@ Deno.serve(async (req) => {
     <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${first ? `Hi ${esc(first)},` : "Hello,"}</p>
     <p style="margin:0 0 14px;font-size:15px;line-height:1.55;">${mine ? esc(itemsLine) : `${extra ? "The" : "Your"} ${esc(typeName)} for ${esc(property)} is ready.`}</p>
     ${message ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;white-space:pre-line;">${esc(message)}</p>` : ""}
+    ${toApprove ? `<div style="margin:22px 0 0;padding:16px 18px;background:#FDEEF5;border-left:4px solid #F065A5;border-radius:6px;">
+      <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#5F351B;"><strong>${esc(approveLine)}</strong></p>
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#F065A5;border-radius:8px;">
+        <a href="${esc(approveUrl)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">Sign in to approve</a>
+      </td></tr></table>
+      <p style="margin:10px 0 0;font-size:12px;color:#595959;line-height:1.5;">You'll go straight to this report with Approve and Decline buttons. If you're not signed in yet, enter your email there and we'll send you a one-tap sign-in link.</p>
+    </div>` : ""}
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;"><tr><td style="background:#009344;border-radius:8px;">
       <a href="${esc(link)}" style="display:inline-block;padding:13px 24px;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;">${mine ? "View your items" : "View your report"}</a>
     </td></tr></table>
@@ -114,7 +146,7 @@ Deno.serve(async (req) => {
   <tr><td style="padding:22px 28px;"><div style="border-top:2px solid #8AC641;padding-top:10px;font-size:11px;color:#595959;">Harmony Horticulture &middot; This report is private to you. <a href="${esc(privacyUrl)}" style="color:#009344;">How we keep your reports private</a></div></td></tr>
 </table></td></tr></table></body></html>`;
 
-    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${typeName} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
+    const text = `${first ? `Hi ${first},` : "Hello,"}\n\n${mine ? itemsLine : `${extra ? "The" : "Your"} ${typeName} for ${property} is ready.`}\n\n${message ? message + "\n\n" : ""}${toApprove ? `${approveLine}\nSign in to approve: ${approveUrl}\n\n` : ""}${mine ? "View your items" : "View your report"}: ${link}\n\n${locked ? lockLine + "\n\n" : ""}${sig.join("\n")}\n\nHarmony Horticulture\nHow we keep your reports private: ${privacyUrl}`;
 
     // Just the access code, in its own email (never with the link)
     let mail = { subject, html, text };
