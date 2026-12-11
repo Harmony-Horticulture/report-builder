@@ -1296,7 +1296,7 @@
     // Made-up content and photos for trying layouts and exports (demo mode and admins)
     const sb = $("#sampleBtn");
     if (sb) sb.onclick = async () => {
-      if ((hasAnyContent(r) || r.client_id) && !(await confirmBox("Fill with sample data?", "This replaces the client, notes, photos and priorities in this report with made-up sample content.", "Fill it in"))) return;
+      if ((hasAnyContent(r) || r.client_id) && !(await confirmBox("Fill with sample data?", r.client_id ? "This replaces the notes, photos and priorities in this report with made-up sample content. The client stays the same." : "This fills in a client, notes, photos and priorities with made-up sample content.", "Fill it in"))) return;
       sb.disabled = true; sb.textContent = "Filling in…";
       try {
         const c = await HHSample.fill(r, state.clients, (blob) => S.uploadPhoto(r.id, blob), uid);
