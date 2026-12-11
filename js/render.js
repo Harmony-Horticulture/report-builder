@@ -525,6 +525,8 @@
       ["Property", r.property || r.client_name],
       ["Community", r.community],
       ["Contact", r.contact_name],
+      // Who signs off on the items marked "Approval: Needed"
+      ["Approver", [...new Set([...approvalItems(r).values()].map((it) => it.approver || "Owner"))].join(", ")],
       ["Consultant", (r.consultant && r.consultant.name) || ""],
       ["Date", niceDate(r.report_date)],
       ["Time on site", visitInfo(r) && visitInfo(r).show ? visitInfo(r).text : ""],

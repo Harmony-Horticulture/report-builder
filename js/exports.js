@@ -117,6 +117,7 @@
       ["Property", r.property || r.client_name],
       ["Community", r.community],
       ["Contact", r.contact_name],
+      ["Approver", [...new Set([...R.approvalItems(r).values()].map((it) => it.approver || "Owner"))].join(", ")],
       ["Consultant", (r.consultant && r.consultant.name) || ""],
       ["Date", R.niceDate(r.report_date)],
       ["Time on site", R.visitInfo(r) && R.visitInfo(r).show ? R.visitInfo(r).text : ""],
