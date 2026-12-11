@@ -53,7 +53,9 @@
   const PHOTO_MAX = 1200, PHOTO_Q = 0.72;
   async function shrink(dataUrl, size) {
     const long = Math.max(size.w || 0, size.h || 0);
-    if (long && long <= PHOTO_MAX && dataUrl.length < 400000) return { dataUrl, ...size };
+    // Drawn (SVG) pictures always become a JPEG: Word and PDF can't take SVG
+    const svg = /^data:image\/svg/.test(dataUrl);
+    if (!svg && long && long <= PHOTO_MAX && dataUrl.length < 400000) return { dataUrl, ...size };
     try {
       const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl; });
       const s = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
@@ -64,7 +66,7 @@
       g.fillStyle = "#FFFFFF"; g.fillRect(0, 0, w, h);
       g.drawImage(img, 0, 0, w, h);
       const out = c.toDataURL("image/jpeg", PHOTO_Q);
-      return out.length < dataUrl.length ? { dataUrl: out, w, h } : { dataUrl, ...size };
+      return svg || out.length < dataUrl.length ? { dataUrl: out, w, h } : { dataUrl, ...size };
     } catch (e) { return { dataUrl, ...size }; }
   }
 
