@@ -22,7 +22,7 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
 
-  const state = { me: [], reports: [], approvals: [], data: new Map(), filter: "", waiting: null };
+  const state = { me: [], reports: [], approvals: [], data: new Map(), filter: "", waiting: null, preview: null };
 
   let toastTimer;
   function toast(msg, isError) {
@@ -207,6 +207,11 @@
   }
 
   function renderWho() {
+    if (state.preview) {
+      who.innerHTML = `<a class="btn ghost small" href="portal.html">Preview another client</a><a class="btn ghost small" href="index.html">Back to the team app</a>`;
+      if (!$("#pPreviewBar")) body.insertAdjacentHTML("beforebegin", `<div id="pPreviewBar" class="ppreview no-print"><b>Preview:</b> this is what ${esc(state.preview.name)} sees in their portal. Approve and Decline are turned off here.</div>`);
+      return;
+    }
     const name = (state.me.find((m) => m.full_name) || state.me[0] || {}).full_name || (state.me[0] || {}).email || "";
     who.innerHTML = `<span class="small">${esc(name)}</span><button type="button" class="ghost small" id="pOut">Sign out</button>`;
     $("#pOut").onclick = async () => { await D.signOut(); location.href = "portal.html"; };
@@ -253,6 +258,7 @@
   }
 
   async function answer({ rep, it }, decision, btn, note) {
+    if (state.preview) { toast("This is a preview. Only the client can approve or decline.", true); return; }
     if (btn) btn.disabled = true;
     try {
       await D.decide(rep, it, decision, note);
@@ -263,6 +269,7 @@
   }
   // Decline: an optional note for the consultant (why, or what instead)
   function askDecline(x, btn) {
+    if (state.preview) { toast("This is a preview. Only the client can approve or decline.", true); return; }
     const host = btn.closest(".pwitem, .rp-approve");
     if (!host || host.querySelector(".pdecline")) return;
     host.insertAdjacentHTML("beforeend", `<form class="pdecline"><label class="small" for="dn_${esc(x.it.id)}">Anything we should know? (optional)</label>
@@ -292,8 +299,48 @@
     $$("[data-yes]", body).forEach((b) => (b.onclick = () => answer({ rep, it: byKey.get(b.dataset.yes) }, "approved", b)));
     $$("[data-no]", body).forEach((b) => (b.onclick = () => askDecline({ rep, it: byKey.get(b.dataset.no) }, b)));
     $$("[data-undo]", body).forEach((b) => (b.onclick = () => answer({ rep, it: byKey.get(b.dataset.undo) }, "", b)));
-    D.opened(rep).catch(() => {});
+    if (!state.preview) D.opened(rep).catch(() => {});
     window.scrollTo(0, 0);
+  }
+
+  // -------------------------------------------------------------------
+  // Admin preview: an admin who opens the portal sees it as a client
+  // would (portal.html?preview=<client id>), read-only. Admins can
+  // already read every report, so this uses their own access.
+  // -------------------------------------------------------------------
+  const REP_COLS = "id, client_id, client_name, property, community, type_name, report_date, sent_at, version, share_token";
+  async function startPreview() {
+    const id = params.get("preview");
+    if (!id) return renderPreviewPicker();
+    const { data: c } = await sb.from("clients").select("id, name").eq("id", id).maybeSingle();
+    if (!c) return renderPreviewPicker();
+    state.preview = c;
+    state.me = [{ client_id: c.id, client_name: c.name, full_name: "" }];
+    const { data: reps, error } = await sb.from("reports").select(REP_COLS).eq("client_id", c.id).not("share_token", "is", null).not("sent_at", "is", null)
+      .order("report_date", { ascending: false }).order("sent_at", { ascending: false });
+    if (error) throw error;
+    state.reports = reps || [];
+    state.approvals = await D.approvals(state.reports.map((r) => r.id));
+    document.title = `Preview: ${c.name} · Client portal`;
+    await route();
+  }
+  async function renderPreviewPicker() {
+    who.innerHTML = `<a class="btn ghost small" href="index.html">Back to the team app</a>`;
+    const [{ data: reps }, { data: logins }] = await Promise.all([
+      sb.from("reports").select("client_id, client_name").not("share_token", "is", null).not("sent_at", "is", null),
+      sb.from("client_logins").select("client_id"),
+    ]);
+    const counts = new Map();
+    (reps || []).forEach((r) => { if (r.client_id) counts.set(r.client_id, { name: r.client_name, n: ((counts.get(r.client_id) || {}).n || 0) + 1 }); });
+    const withLogin = new Set((logins || []).map((l) => l.client_id));
+    const list = [...counts.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+    body.innerHTML = `<div class="pcard"><p class="eyebrow">Client portal</p><h1>Preview the portal</h1>
+      <p>You're signed in as a team admin, so you get a preview here instead of a client's own page. Pick a client to see exactly what they see. Approve and Decline are turned off in the preview.</p>
+      ${list.length ? `<div class="plist">${list.map(([id, x]) => `<a class="prep" href="portal.html?preview=${esc(id)}">
+        <span class="prep-type">${esc(x.name)}</span><span class="prep-prop">${x.n} sent report${x.n === 1 ? "" : "s"}${withLogin.has(id) ? " · has a login" : ""}</span>
+        <span class="prep-date"></span><span class="prep-open" aria-hidden="true">Preview ›</span></a>`).join("")}</div>`
+        : `<p class="muted">No client has a sent report yet. Send a report, then come back to preview it.</p>`}
+      <p class="small muted">Clients sign in at this same page with their email. To give one a login, use Admin > Client logins in the team app.</p></div>`;
   }
 
   async function route() {
@@ -311,7 +358,8 @@
       if (!state.me.length) {
         // Signed in, but not as a client: team members go to the team app
         if (!DEMO) {
-          const { data } = await sb.from("profiles").select("id").eq("id", session.user.id).maybeSingle();
+          const { data } = await sb.from("profiles").select("id, role, active").eq("id", session.user.id).maybeSingle();
+          if (data && data.role === "admin" && data.active) return startPreview();
           if (data) { location.replace("index.html"); return; }
           await D.signOut();
         }

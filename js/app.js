@@ -2036,13 +2036,12 @@
         <h2>Give a client a login</h2>
         <p class="small muted">They get a branded email with a button to sign in (no password). In the portal they see every report sent to that client, newest first, download the PDFs, and approve or decline items marked <b>Approval required</b>. They never see drafts, other clients or team copies. Add the same email to more than one client if one person owns several properties.</p>
         <div class="grid4">
-          <div class="field"><label for="clClient">Client</label><input id="clClient" list="clClientList" placeholder="Type the client name" autocomplete="off">
-            <datalist id="clClientList">${state.clients.filter((c) => c.active !== false && !/^Admin - /.test(c.name)).map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div>
+          <div class="field"><label for="clClient">Client</label><input id="clClient" placeholder="Type 2 or more letters of the client name" autocomplete="off"><div id="clResults"></div></div>
           <div class="field"><label for="clName">Their name</label><input id="clName" placeholder="e.g. Jane Smith"></div>
           <div class="field"><label for="clEmail">Their email</label><input id="clEmail" type="email"></div>
           <div class="field" style="padding-top:28px"><button type="button" id="clSend" style="width:100%">Send invitation</button></div>
         </div>
-        <p class="small">The portal: <a href="${esc(portal)}" target="_blank" rel="noopener">${esc(portal)}</a></p>
+        <p class="small">Clients sign in at <b>${esc(portal)}</b>. <a href="${esc(portal)}" target="_blank" rel="noopener">Preview the portal ↗</a> shows you what a client sees (you stay signed in as yourself).</p>
       </div>
       <div class="card"><h2>Who has a login <span class="small muted">(${logins.length})</span></h2>
         ${logins.length ? `<div class="table-wrap"><table>
@@ -2051,16 +2050,42 @@
           <td>${esc(x.full_name || "")}</td><td>${esc(x.email)}</td><td>${esc((byId.get(x.client_id) || {}).name || "")}</td>
           <td>${esc(ago(x.last_seen_at))}</td>
           <td><label class="small"><input type="checkbox" data-clactive="${esc(x.id)}" ${x.active ? "checked" : ""}> On</label></td>
-          <td><button type="button" class="ghost small" data-clresend="${esc(x.id)}" ${x.active ? "" : "disabled"}>Send link again</button></td></tr>`).join("")}</tbody>
+          <td><div class="btn-row"><button type="button" class="ghost small" data-clresend="${esc(x.id)}" ${x.active ? "" : "disabled"}>Send link again</button><a class="btn ghost small" href="${esc(portal)}?preview=${esc(x.client_id)}" target="_blank" rel="noopener">Preview ↗</a></div></td></tr>`).join("")}</tbody>
         </table></div>` : `<p class="small muted">No client logins yet.</p>`}
       </div>`;
-    const pick = () => state.clients.find((c) => c.name.toLowerCase() === $("#clClient").value.trim().toLowerCase());
-    $("#clClient").onchange = () => {
-      const c = pick();
-      if (!c) return;
+    // Client search: the same branded type-to-search list as on a report.
+    // Clients that already have a sent report (something to see in the
+    // portal) are listed first.
+    let sentNames = new Set();
+    try { sentNames = new Set((await S.listReports()).filter((x) => x.status === "sent").map((x) => (x.client_name || "").toLowerCase())); } catch (e) { /* list still works */ }
+    const choosable = state.clients.filter((c) => c.active !== false && !/^Admin - /.test(c.name));
+    let chosen = null;
+    const pick = () => chosen;
+    const cIn = $("#clClient"), cRes = $("#clResults");
+    const choose = (c) => {
+      chosen = c; cIn.value = c.name; cRes.innerHTML = "";
       if (!$("#clName").value.trim()) $("#clName").value = c.contact_name || "";
       if (!$("#clEmail").value.trim()) $("#clEmail").value = firstEmail(c.contact_email);
     };
+    const showResults = () => {
+      const q = cIn.value.trim().toLowerCase();
+      if (chosen && chosen.name.toLowerCase() !== q) chosen = null;
+      const withReports = choosable.filter((c) => sentNames.has(c.name.toLowerCase()));
+      let groups;
+      if (q.length < 2) groups = withReports.length ? [["Clients with sent reports", withReports]] : [];
+      else {
+        const hits = choosable.filter((c) => c.name.toLowerCase().includes(q) || (c.properties || []).some((p) => p.toLowerCase().includes(q)));
+        const a = hits.filter((c) => sentNames.has(c.name.toLowerCase())), b = hits.filter((c) => !sentNames.has(c.name.toLowerCase())).slice(0, 30);
+        groups = [a.length ? ["Have sent reports", a] : null, b.length ? [a.length ? "No reports sent yet" : "", b] : null].filter(Boolean);
+        if (!hits.length) { cRes.innerHTML = `<div class="results"><div class="none">No client with that name. Add them under Admin > Clients first.</div></div>`; return; }
+      }
+      if (!groups.length) { cRes.innerHTML = ""; return; }
+      cRes.innerHTML = `<div class="results">${groups.map(([g, list]) => `${g ? `<div class="group">${esc(g)}</div>` : ""}${list.map((c) => `<button type="button" data-clpick="${c.id}">${esc(c.name)}</button>`).join("")}`).join("")}</div>`;
+      $$("[data-clpick]", cRes).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); choose(choosable.find((c) => String(c.id) === b.dataset.clpick)); }));
+    };
+    cIn.oninput = showResults;
+    cIn.onfocus = showResults;
+    cIn.onblur = () => setTimeout(() => { cRes.innerHTML = ""; }, 150);
     $("#clSend").onclick = async () => {
       const c = pick();
       const email = $("#clEmail").value.trim(), full_name = $("#clName").value.trim();
