@@ -34,6 +34,15 @@ const json = (body: unknown, status = 200) =>
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
+// The project's secret (service) key: new-style keys first, then the legacy one
+function serviceKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+    if (keys && keys.default) return keys.default;
+  } catch (_) { /* fall back */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -98,8 +107,9 @@ Deno.serve(async (req) => {
     let toApprove = 0;
     if (!mine && !code_only && report.client_id) {
       try {
-        const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-        const { data: logins } = await admin.from("client_logins").select("id").eq("client_id", report.client_id).eq("active", true).ilike("email", String(to || "").trim());
+        const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false, autoRefreshToken: false } });
+        const { data: logins, error: le } = await admin.from("client_logins").select("id").eq("client_id", report.client_id).eq("active", true).ilike("email", String(to || "").trim());
+        if (le) console.error("approval check: client_logins", le.message);
         if (logins && logins.length) {
           const { data: answered } = await admin.from("report_approvals").select("item_id").eq("report_id", report.id);
           const done = new Set((answered || []).map((a: { item_id: string }) => a.item_id));
@@ -112,6 +122,7 @@ Deno.serve(async (req) => {
           }
           toApprove = keys.size;
         }
+        console.log(`approval check: login ${logins && logins.length ? "yes" : "no"}, waiting ${toApprove}`);
       } catch (e) { console.error("approval check", e); }
     }
     const approveUrl = `${appUrl}portal.html#/r/${report.id}`;
