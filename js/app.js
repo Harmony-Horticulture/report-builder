@@ -435,7 +435,7 @@
               : `<input id="hProperty" data-path="head:property" value="${esc(r.property)}">`}</div>
           <div class="field"><label for="hCommunity">HOA or community (optional)</label><input id="hCommunity" data-path="head:community" value="${esc(r.community)}"></div>
           <div class="field"><label for="hContact">Contact person</label><input id="hContact" data-path="head:contact_name" value="${esc(r.contact_name)}" placeholder="Used to greet them in the email"></div>
-          <div class="field"><label for="hEmail">Contact email</label><input id="hEmail" type="email" data-path="head:contact_email" value="${esc(r.contact_email)}"></div>
+          <div class="field"><label for="hEmail">Contact email</label><input id="hEmail" type="email" multiple data-path="head:contact_email" placeholder="One or more, with commas between" value="${esc(r.contact_email)}"></div>
           <div class="field"><label>Consultant</label><input value="${esc(r.consultant.name)}" disabled></div>
           <div class="field"><label for="hDate">Date</label><input id="hDate" type="date" data-path="head:report_date" value="${esc(r.report_date)}"></div>
         </div>
@@ -623,12 +623,12 @@
     const recs = recipientsOf(r);
     const missing = unsentAssignees(r);
     return `<div class="card"><h2>Who gets this report</h2>
-      <p class="sec-help">The client (contact email above) gets the whole report. Add anyone else here: they can get the whole report, or only the items assigned to them${R.isEntry(r) ? ", and each person can get a different kind of report (for example a Punch List of just their items)" : ""}. Add an email, a mobile number to text it, or both.</p>
+      <p class="sec-help">The client (contact email above) gets the whole report. Add anyone else here: they can get the whole report, or only the items assigned to them${R.isEntry(r) ? ", and each person can get a different kind of report (for example a Punch List of just their items)" : ""}. Add an email, a mobile number to text it, or both. To send the same copy to several people (for example a husband and wife, or a whole office), put all their emails in one Email box with commas between them.</p>
       ${recs.map((x) => {
         const n = x.gets === "mine" ? R.itemsFor(r, x.name).length : null;
         return `<div class="rec-row ${R.isEntry(r) ? "has-layout" : ""}" data-rec="${esc(x.id)}">
           <div class="field"><label>Name</label><input data-recf="name" value="${esc(x.name || "")}" list="assigneeNames" placeholder="e.g. Stephanie Lara" autocomplete="off"></div>
-          <div class="field"><label>Email</label><input data-recf="email" type="email" value="${esc(x.email || "")}" placeholder="name@example.com"></div>
+          <div class="field"><label>Email <span class="muted small" style="font-weight:400">(one or more)</span></label><input data-recf="email" type="email" multiple value="${esc(x.email || "")}" placeholder="name@example.com, another@example.com"></div>
           <div class="field"><label>Mobile <span class="muted small" style="font-weight:400">(to text it)</span></label><input data-recf="phone" type="tel" inputmode="tel" value="${esc(x.phone || "")}" placeholder="480-555-0123" autocomplete="off"></div>
           <div class="field"><label>Gets</label><select data-recf="gets">
             <option value="mine" ${x.gets === "mine" ? "selected" : ""}>Only their items</option>
@@ -1705,6 +1705,11 @@
     return `Subject: Property Report · ${r.property || r.client_name}\n\n${first ? `Hi ${first},` : "Hello,"}\n\nYour ${r.type_name} for ${r.property || r.client_name} is ready.\n\n${message ? message + "\n\n" : ""}[ View your report ]  (opens in your browser, with Download and Print)\n\n${sig}`;
   }
   const validEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || "").trim());
+  // One box can hold several addresses (commas, semicolons or spaces between them),
+  // so the same report can go to several people at once
+  const emailList = (v) => String(v || "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const validEmails = (v) => { const l = emailList(v); return l.length > 0 && l.every(validEmail); };
+  const emailsText = (v) => emailList(v).join(", ");
   const phoneDigits = (v) => String(v || "").replace(/[^\d+]/g, "");
   const validPhone = (v) => phoneDigits(v).replace(/\D/g, "").length >= 10;
   // The text message: short, with the link (no attachment, so it always goes through)
@@ -1765,7 +1770,7 @@
       const d = done[+b.dataset.ecode];
       b.disabled = true; b.textContent = "Sending…";
       try {
-        await S.emailCode({ report: r, to: d.email, greet: d.name === "the client" ? "" : String(d.name || "").trim().split(/\s+/)[0] });
+        for (const one of emailList(d.email)) await S.emailCode({ report: r, to: one, greet: d.name === "the client" ? "" : String(d.name || "").trim().split(/\s+/)[0] });
         b.textContent = "Code emailed ✓";
         toast(S.mode === "demo" ? "In demo mode nothing is emailed." : `Access code emailed to ${d.email}.`);
       } catch (e) { b.disabled = false; b.textContent = "Email code"; fail(e); }
@@ -1780,19 +1785,19 @@
   function openSend(r) {
     const recs = recipientsOf(r).filter((x) => String(x.name || x.email || x.phone || "").trim());
     const count = (x) => (x.gets === "mine" ? R.itemsFor(r, x.name).length : null);
-    const how = (x) => [x.email ? esc(x.email) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
+    const how = (x) => [x.email ? esc(emailsText(x.email)) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
     const { m, close } = modal(`
       <h2>Send report</h2>
       <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report${R.isEntry(r) ? ` ${esc(aAn(r.type_name))}` : ""}</label>
       <div class="grid2">
-        <div class="field"><label for="sTo">Client email</label><input id="sTo" type="email" value="${esc(r.contact_email)}"></div>
+        <div class="field"><label for="sTo">Client email <span class="muted small" style="font-weight:400">(one or more, with commas)</span></label><input id="sTo" type="email" multiple value="${esc(r.contact_email)}" placeholder="owner@example.com, manager@example.com"></div>
         <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
         <div class="field"><label for="sPhone">Client mobile <span class="muted small" style="font-weight:400">(optional, to text it)</span></label><input id="sPhone" type="tel" inputmode="tel" value="${esc(r.content._contact_phone || "")}" placeholder="480-555-0123"></div>
       </div>
       ${recs.length ? `<p class="small" style="font-weight:600;margin:4px 0">Also send to</p>
         ${recs.map((x) => {
           const n = count(x);
-          const ok = (validEmail(x.email) || validPhone(x.phone)) && n !== 0;
+          const ok = (validEmails(x.email) || validPhone(x.phone)) && n !== 0;
           return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
             <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${esc(aAn(layoutType(r, x.layout).name))}` : ""}<br>
             <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
@@ -1801,7 +1806,7 @@
         <label class="check"><input type="checkbox" id="sCodeOn" ${r.content._access_code ? "checked" : ""}> <span><b>Require an access code to open it</b><br><span class="small muted">For clients with privacy or NDA concerns. Everyone on this report uses the same 6-digit code, and it stays the same on this client's future reports.</span></span></label>
         <div id="sCodeRow" class="code-row ${r.content._access_code ? "" : "hidden"}"><span class="small">Code:</span> <b id="sCode" class="code-num">${esc(r.content._access_code || "")}</b> <button type="button" class="ghost small" id="sCodeNew">New code</button></div>
       </div>
-      <p class="hint">Anyone with an email gets it by email. Anyone with a mobile number gets a <b>Text</b> button on the next screen: it opens Messages on your phone with their link typed in, so you just tap send.</p>
+      <p class="hint">Anyone with an email gets it by email, and every address in a box gets the same copy. Anyone with a mobile number gets a <b>Text</b> button on the next screen: it opens Messages on your phone with their link typed in, so you just tap send.</p>
       ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message (goes to everyone)" })}
       <p class="small" style="font-weight:600;margin-bottom:4px">What the client gets</p>
       <div class="email-preview" id="sPrev"></div>
@@ -1823,10 +1828,10 @@
     $("[data-cancel]", m).onclick = close;
     $("[data-send]", m).onclick = async (ev) => {
       const clientOn = $("#sClientOn", m).checked;
-      const to = $("#sTo", m).value.trim();
+      const to = emailsText($("#sTo", m).value);
       const cPhone = $("#sPhone", m).value.trim();
       const extras = $$("[data-rec]", m).filter((c) => c.checked).map((c) => recs.find((x) => x.id === c.dataset.rec));
-      if (clientOn && to && !validEmail(to)) { $("#sErr", m).textContent = "That client email doesn't look right."; return; }
+      if (clientOn && to && !validEmails(to)) { $("#sErr", m).textContent = emailList(to).length > 1 ? "One of the client emails doesn't look right. Put commas between them." : "That client email doesn't look right."; return; }
       if (clientOn && cPhone && !validPhone(cPhone)) { $("#sErr", m).textContent = "That client mobile number doesn't look right."; return; }
       if (clientOn && !to && !cPhone) { $("#sErr", m).textContent = "Enter the client's email or mobile number, or untick Client."; return; }
       if (!clientOn && !extras.length) { $("#sErr", m).textContent = "Tick at least one person to send to."; return; }
@@ -1863,28 +1868,29 @@
         const whole = async () => fullLink || (fullLink = await share(laidOut(r), null));
         if (clientOn) {
           const link = await whole();
-          if (to) await S.sendReport({ report: r, to, message });
+          for (const one of emailList(to)) await S.sendReport({ report: r, to: one, message });
           done.push({ name: $("#sName", m).value.trim() || "the client", email: to, phone: cPhone, what: "the whole report", link, extra: false });
         }
         for (const x of extras) {
           btn.textContent = `Sending to ${x.name || x.email || x.phone}…`;
-          const email = validEmail(x.email) ? x.email : "";
+          const email = validEmails(x.email) ? emailsText(x.email) : "";
+          const each = async (payload) => { for (const one of emailList(email)) await S.sendReport({ ...payload, to: one }); };
           const phone = validPhone(x.phone) ? x.phone : "";
           if (x.gets === "mine") {
             const copy = copyFor(r, x);
             const link = await share(copy, x.id);
             const n = R.itemsFor(r, x.name).length;
-            if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, part: x.id, items_for: x.name, item_count: n, extra: true, type_name: copy.type_name });
+            await each({ report: r, message, greet: x.name, part: x.id, items_for: x.name, item_count: n, extra: true, type_name: copy.type_name });
             done.push({ name: x.name, email, phone, what: "their items", mine: true, n, link, extra: true, type_name: copy.type_name });
           } else if (R.isEntry(r) && !ownLayout(r, x)) {
             // The whole report, as a different kind of report than the client's
             const copy = copyFor(r, x);
             const link = await share(copy, x.id);
-            if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, part: x.id, extra: true, type_name: copy.type_name });
+            await each({ report: r, message, greet: x.name, part: x.id, extra: true, type_name: copy.type_name });
             done.push({ name: x.name, email, phone, what: `the whole report ${aAn(copy.type_name)}`, link, extra: true, type_name: copy.type_name });
           } else {
             const link = await whole();
-            if (email) await S.sendReport({ report: r, to: email, message, greet: x.name, extra: true });
+            await each({ report: r, message, greet: x.name, extra: true });
             done.push({ name: x.name, email, phone, what: "the whole report", link, extra: true });
           }
         }
@@ -1892,7 +1898,7 @@
         sentScreen(r, done, message);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Send Report";
-        $("#sErr", m).textContent = (done.length ? `Sent to ${done.map((d) => d.who).join(", ")}, then stopped: ` : "") + S.friendlyError(e);
+        $("#sErr", m).textContent = (done.length ? `Sent to ${done.map((d) => d.name || d.email).join(", ")}, then stopped: ` : "") + S.friendlyError(e);
       }
     };
   }
