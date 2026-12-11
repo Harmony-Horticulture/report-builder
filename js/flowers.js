@@ -379,28 +379,38 @@
   // =====================================================================
   // Job page
   // =====================================================================
-  // Columns of the editable tables. calc() returns computed cells.
-  const PLANT_COLS = [
-    { k: "plant", label: "Plant", w: 170 }, { k: "variety", label: "Variety", w: 140 }, { k: "color", label: "Color", w: 100 }, { k: "size", label: "Size", w: 70 },
-    { k: "unit", label: "Sold by", type: "select", options: ["Flat", "Each"], w: 80 }, { k: "per_flat", label: "Per flat", type: "number", w: 64 },
-    { k: "plants", label: "Plants needed", type: "number", w: 80 }, { k: "units", label: "Flats override", type: "number", w: 80, ph: "auto" },
-    { k: "cost", label: "Cost per flat / each", type: "number", step: "0.01", w: 90 }, { k: "cost_basis", label: "Cost is", type: "select", options: ["Tax incl.", "Pre-tax"], w: 90 },
-    { k: "qb_item", label: "Wholesale or retail", type: "select", options: ["Flowers - Wholesale", "Flowers - Retail"], w: 150 }, { k: "where", label: "Where", w: 130 },
+  // Fields of each list. Plants, labor and materials show one short line
+  // each; tapping a line opens its fields underneath, in labeled groups,
+  // so nothing scrolls sideways. Beds and pots stay a small table.
+  // A select's options can be [stored value, what people see].
+  const PLANT_GROUPS = [
+    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" }, { k: "where", label: "Where it goes", ph: "Front pots, bed by the gate", wide: true }] },
+    { h: "How many", f: [{ k: "plants", label: "Plants needed", type: "number" }, { k: "unit", label: "Comes as", type: "select", options: [["Flat", "Flats"], ["Each", "Single plants"]] },
+      { k: "per_flat", label: "Plants in a flat", type: "number" }, { k: "units", label: "Flats to order", type: "number", tip: "Worked out for you. Type a number only to order more or fewer." }] },
+    { h: "Cost", f: [{ k: "cost", label: "Our cost per flat", type: "number", step: "0.01" }, { k: "cost_basis", label: "That cost", type: "select", options: [["Tax incl.", "Already includes tax"], ["Pre-tax", "Is before tax"]] },
+      { k: "qb_item", label: "Bought", type: "select", options: [["Flowers - Wholesale", "Wholesale"], ["Flowers - Retail", "Retail"]] }] },
+    { h: "After the job", f: [{ k: "ordered", label: "Ordered", type: "number" }, { k: "used", label: "Planted", type: "number" }] },
   ];
-  const PLANT_ACT = [{ k: "ordered", label: "Ordered", type: "number", w: 70 }, { k: "used", label: "Used", type: "number", w: 70 }];
-  const LABOR_COLS = [{ k: "person", label: "Who", type: "crew", w: 150 }, { k: "task", label: "Task", w: 150 }, { k: "hours", label: "Bid hours", type: "number", step: "0.25", w: 80 },
-    { k: "cost", label: "Our cost / hr", type: "number", step: "0.01", w: 90, ph: "from crew" }, { k: "rate", label: "Client rate / hr", type: "number", step: "0.01", w: 90, ph: "markup" },
-    { k: "actual_hours", label: "Actual hours", type: "number", step: "0.25", w: 80 }];
-  const MAT_COLS = [{ k: "item", label: "Item", type: "material", w: 200 }, { k: "qty", label: "Bid qty", type: "number", step: "0.5", w: 70 }, { k: "unit", label: "Unit", w: 70 },
-    { k: "cost", label: "Our cost / unit", type: "number", step: "0.01", w: 90 }, { k: "category", label: "Markup", type: "select", options: ["Chemicals", "Other items", "Flowers - Wholesale", "Flowers - Retail"], w: 110 },
-    { k: "qb_item", label: "QuickBooks item", type: "qb", w: 150 }, { k: "ordered", label: "Ordered", type: "number", w: 70 }, { k: "used", label: "Used", type: "number", w: 70 }];
+  const LABOR_GROUPS = [
+    { h: "Who and what", f: [{ k: "person", label: "Who", type: "crew" }, { k: "task", label: "Task", wide: true }] },
+    { h: "Hours and rates", f: [{ k: "hours", label: "Bid hours", type: "number", step: "0.25" }, { k: "cost", label: "Our cost / hr", type: "number", step: "0.01", ph: "from crew list" },
+      { k: "rate", label: "Client rate / hr", type: "number", step: "0.01", ph: "uses markup" }] },
+    { h: "After the job", f: [{ k: "actual_hours", label: "Actual hours", type: "number", step: "0.25" }] },
+  ];
+  const MAT_GROUPS = [
+    { h: "Item", f: [{ k: "item", label: "Item", type: "material", wide: true }, { k: "qty", label: "Bid qty", type: "number", step: "0.5" }, { k: "unit", label: "Unit", ph: "bag, lb" }, { k: "cost", label: "Our cost / unit", type: "number", step: "0.01" }] },
+    { h: "Pricing", f: [{ k: "category", label: "Markup", type: "select", options: ["Chemicals", "Other items", "Flowers - Wholesale", "Flowers - Retail"] }, { k: "qb_item", label: "QuickBooks item", type: "qb" }] },
+    { h: "After the job", f: [{ k: "ordered", label: "Ordered", type: "number" }, { k: "used", label: "Used", type: "number" }] },
+  ];
+  const LIST_HEAD = { plants: ["Plant", "How many", "Our cost", "Client price"], labor: ["Labor", "Hours", "Our cost", "Client price"], materials: ["Material", "Qty", "Our cost", "Client price"] };
   const LOC_COLS = [{ k: "name", label: "Bed or pot location", w: 200 }, { k: "type", label: "Type", type: "select", options: ["Bed", "Pot", "Planter"], w: 90 },
     { k: "exposure", label: "Exposure", w: 120 }, { k: "pots", label: "# of pots", type: "number", w: 70 }, { k: "sqft", label: "Bed sq ft", type: "number", w: 80 }];
+  let openLine = null; // "plants:3": the line whose fields are showing
 
-  function cell(col, v) {
+  function cell(col, v, full) {
     const val = v == null ? "" : v;
-    const attrs = `data-k="${col.k}" style="width:${col.w || 90}px"${col.ph ? ` placeholder="${esc(col.ph)}"` : ""}`;
-    if (col.type === "select") return `<select ${attrs}>${col.options.map((o) => `<option ${o === val ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    const attrs = `data-k="${col.k}"${full ? "" : ` style="width:${col.w || 90}px"`}${col.ph ? ` placeholder="${esc(col.ph)}"` : ""}`;
+    if (col.type === "select") return `<select ${attrs}>${col.options.map((o) => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${ov === val ? "selected" : ""}>${esc(ol)}</option>`; }).join("")}</select>`;
     if (col.type === "crew") return `<input ${attrs} list="crewList" value="${esc(val)}">`;
     if (col.type === "material") return `<input ${attrs} list="matList" value="${esc(val)}">`;
     if (col.type === "qb") return `<input ${attrs} list="qbList" value="${esc(val)}">`;
@@ -414,10 +424,30 @@
         <td><button type="button" class="ghost small" data-del aria-label="Remove line">✕</button></td></tr>`).join("")}</tbody></table></div>
       <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">+ Add a line</button>`;
   }
+  // One line per row; the summary is filled in by recalc()
+  function lines(name, groups, rows) {
+    const head = LIST_HEAD[name];
+    return `<div class="fl-lines" data-table="${name}">
+      ${rows.length ? `<div class="fl-line-head"><span>${head[0]}</span><span class="num">${head[1]}</span><span class="num">${head[2]}</span><span class="num">${head[3]}</span><span></span></div>` : ""}
+      ${rows.map((r, i) => {
+        const open = openLine === `${name}:${i}`;
+        return `<div class="fl-line${open ? " open" : ""}" data-i="${i}">
+          <button type="button" class="fl-sum" data-toggle aria-expanded="${open}">
+            <span class="fl-what" data-sum="${name}:${i}"></span>
+            ${[0, 1, 2].map((ci) => `<span class="num" data-l="${head[ci + 1]}" data-calc="${name}:${i}:${ci}"></span>`).join("")}
+            <span class="fl-chev" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
+          <div class="fl-form${open ? "" : " hidden"}">
+            ${groups.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, r[c.k], true)}${c.tip ? `<div class="small muted">${esc(c.tip)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}
+            <div class="btn-row fl-form-foot"><button type="button" class="danger small" data-del>Remove this line</button><button type="button" class="small" data-toggle>Done</button></div>
+          </div></div>`;
+      }).join("")}</div>
+      <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">+ Add a line</button>`;
+  }
 
   function renderJob(id) {
     const job = state.jobs.find((j) => j.id === id);
     if (!job) { location.hash = ""; return; }
+    if (state.openJob !== id) { openLine = null; state.openJob = id; }
     state.season = job.season;
     const s = sett();
     $("#view").innerHTML = `
@@ -439,14 +469,14 @@
         <p class="small muted" id="jobWarn"></p>
       </div>
       <div class="card"><h2 style="margin-top:0">1. Plants</h2>
-        <p class="small muted">Type how many plants each spot needs; flats are worked out (rounded up). Type a flats override to order a different number. After the job, fill in ordered and used to see leftovers and the actual cost.</p>
-        ${table("plants", PLANT_COLS.concat(PLANT_ACT), job.plants, ["Flats / each", "Our cost", "Client price", "Left over"])}</div>
+        <p class="small muted">One line per plant. Tap a line to see or change it. Type how many plants you need and the app works out the flats.</p>
+        ${lines("plants", PLANT_GROUPS, job.plants)}</div>
       <div class="card"><h2 style="margin-top:0">2. Beds and pots (for soil)</h2>
         <p class="small muted" id="soilNote"></p>
         ${table("locations", LOC_COLS, job.locations || [], [])}
         <button type="button" class="ghost small" id="addSoil" style="margin-top:8px">Put the compost bags in materials</button></div>
-      <div class="card"><h2 style="margin-top:0">3. Labor</h2>${table("labor", LABOR_COLS, job.labor, ["Our cost", "Client price"])}</div>
-      <div class="card"><h2 style="margin-top:0">4. Materials</h2>${table("materials", MAT_COLS, job.materials, ["Our cost", "Client price", "Left over"])}</div>
+      <div class="card"><h2 style="margin-top:0">3. Labor</h2>${lines("labor", LABOR_GROUPS, job.labor)}</div>
+      <div class="card"><h2 style="margin-top:0">4. Materials</h2>${lines("materials", MAT_GROUPS, job.materials)}</div>
       <div class="card"><div class="btn-row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">5. QuickBooks estimate</h2><button type="button" class="secondary small" id="copyQB">Copy lines</button></div>
         <p class="small muted">Enter these lines on the estimate in QuickBooks, in this order.</p><div id="qbLines"></div></div>
       <datalist id="crewList">${s.crew.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist>
@@ -460,27 +490,34 @@
       changed(job); recalc(job);
     }));
     $$("[data-mk]").forEach((el) => (el.onchange = () => { job.markups = job.markups || {}; job.markups[el.dataset.mk] = el.value === "" ? null : Number(el.value) / 100; changed(job); recalc(job); }));
-    $$("table.fl-edit").forEach((t) => {
+    $$("[data-table]").forEach((t) => {
       const list = (job[t.dataset.table] = job[t.dataset.table] || []);
+      $$("[data-toggle]", t).forEach((b) => (b.onclick = () => {
+        const key = `${t.dataset.table}:${b.closest("[data-i]").dataset.i}`;
+        openLine = openLine === key ? null : key;
+        renderKeep(job);
+      }));
       $$("[data-k]", t).forEach((el) => (el.onchange = () => {
-        const row = list[Number(el.closest("tr").dataset.i)];
+        const row = list[Number(el.closest("[data-i]").dataset.i)];
         const k = el.dataset.k;
         row[k] = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
         // Picking a material fills its unit and cost; picking a person fills nothing (rates come from the crew list)
         if (t.dataset.table === "materials" && k === "item") {
           const m = state.materials.find((x) => x.name.toLowerCase() === el.value.toLowerCase());
-          if (m) { row.unit = row.unit || m.unit; if (row.cost == null) row.cost = m.cost != null ? Number(m.cost) : m.price != null ? Number(m.price) : null; return renderKeep(job); }
+          if (m) { row.unit = row.unit || m.unit; if (row.cost == null) row.cost = m.cost != null ? Number(m.cost) : m.price != null ? Number(m.price) : null; changed(job); return renderKeep(job); }
         }
+        if (t.dataset.table === "plants" && k === "unit") return (changed(job), renderKeep(job));
         changed(job); recalc(job);
       }));
-      $$("[data-del]", t).forEach((b) => (b.onclick = () => { list.splice(Number(b.closest("tr").dataset.i), 1); changed(job); renderKeep(job); }));
+      $$("[data-del]", t).forEach((b) => (b.onclick = () => { list.splice(Number(b.closest("[data-i]").dataset.i), 1); openLine = null; changed(job); renderKeep(job); }));
     });
     $$("[data-add]").forEach((b) => (b.onclick = () => {
       const name = b.dataset.add;
       const blank = { plants: { unit: "Flat", per_flat: 16, cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale" }, labor: { hours: null }, materials: { qty: 1, category: "Other items", qb_item: "Other" }, locations: { type: "Bed" } }[name];
       (job[name] = job[name] || []).push({ ...blank });
+      if (name !== "locations") openLine = `${name}:${job[name].length - 1}`;
       changed(job); renderKeep(job);
-      const rows = $$(`[data-table="${name}"] tbody tr`);
+      const rows = $$(`[data-table="${name}"] [data-i]`);
       const last = rows[rows.length - 1];
       if (last) { const i = $("input", last); if (i) i.focus(); }
     }));
@@ -505,20 +542,41 @@
     };
     recalc(job);
   }
-  // Re-draw the job page but keep the scroll position (after adding or removing lines)
+  // Re-draw the job page but keep the scroll position (after opening, adding or removing lines)
   function renderKeep(job) { const y = window.scrollY; renderJob(job.id); window.scrollTo(0, y); }
 
   // Update the computed cells and totals without re-drawing the inputs
   function recalc(job) {
     const t = C.jobTotals(job, state.settings);
     const setCalc = (name, i, ci, v) => { const el = $(`[data-calc="${name}:${i}:${ci}"]`); if (el) el.innerHTML = v; };
+    const setSum = (name, i, title, sub, flag) => { const el = $(`[data-sum="${name}:${i}"]`); if (el) el.innerHTML = `<strong>${esc(title) || `<span class="muted">New line</span>`}</strong>${flag ? ` <span class="badge pending">${esc(flag)}</span>` : ""}${sub ? `<span class="small muted">${esc(sub)}</span>` : ""}`; };
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     t.plants.forEach((x, i) => {
-      setCalc("plants", i, 0, `${x.c.units}${x.p.unit === "Each" ? "" : ` <span class="muted">(${x.c.bidPlants} plants)</span>`}`);
+      const p = x.p, each = p.unit === "Each";
+      const left = x.c.leftover == null ? "" : `${x.c.leftover} left over`;
+      setSum("plants", i, [p.plant, p.variety].filter(Boolean).join(" · "), [p.color, p.size, p.where, left].filter(Boolean).join(" · "), x.c.missingCost ? "No cost yet" : "");
+      setCalc("plants", i, 0, each ? plural(x.c.units, "plant", "plants") : `${plural(x.c.units, "flat", "flats")}<span class="small muted">${plural(Number(p.plants) || 0, "plant", "plants")}${x.c.extra > 0 ? `, ${x.c.extra} spare` : ""}</span>`);
       setCalc("plants", i, 1, money(x.c.cost)); setCalc("plants", i, 2, money(x.c.price));
-      setCalc("plants", i, 3, x.c.leftover == null ? "" : String(x.c.leftover));
+      // Inside the open line: hints that follow what's typed
+      const line = $(`[data-table="plants"] [data-i="${i}"]`);
+      if (line) {
+        const f = (k) => $(`[data-f="${k}"]`, line);
+        f("per_flat").classList.toggle("hidden", each);
+        f("units").classList.toggle("hidden", each);
+        $("input", f("units")).placeholder = `${x.c.auto} (worked out)`;
+        $("label", f("cost")).textContent = each ? "Our cost per plant" : "Our cost per flat";
+      }
     });
-    t.labor.forEach((x, i) => { setCalc("labor", i, 0, money(x.c.cost)); setCalc("labor", i, 1, money(x.c.price)); });
-    t.materials.forEach((x, i) => { setCalc("materials", i, 0, money(x.c.cost)); setCalc("materials", i, 1, money(x.c.price)); setCalc("materials", i, 2, x.c.leftover == null ? "" : String(x.c.leftover)); });
+    t.labor.forEach((x, i) => {
+      const l = x.l;
+      setSum("labor", i, [l.person, l.task].filter(Boolean).join(" · "), l.actual_hours != null && l.actual_hours !== "" ? `Actual: ${l.actual_hours} hrs` : "", x.c.missingRate ? "No hourly cost" : "");
+      setCalc("labor", i, 0, `${x.c.hours} hrs`); setCalc("labor", i, 1, money(x.c.cost)); setCalc("labor", i, 2, money(x.c.price));
+    });
+    t.materials.forEach((x, i) => {
+      const m = x.m;
+      setSum("materials", i, m.item || "", [m.qb_item, x.c.leftover == null ? "" : `${x.c.leftover} left over`].filter(Boolean).join(" · "));
+      setCalc("materials", i, 0, `${m.qty == null ? "" : m.qty} ${esc(m.unit || "")}`); setCalc("materials", i, 1, money(x.c.cost)); setCalc("materials", i, 2, money(x.c.price));
+    });
     $("#jobStats").innerHTML = `
       <div class="stat"><div class="label">Flats</div><div class="num">${t.flats}</div></div>
       <div class="stat"><div class="label">Plants</div><div class="num">${t.plantCount}</div></div>
