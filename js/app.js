@@ -816,7 +816,7 @@
     };
     const logins = state.owner.approvers.filter((a) => a.active !== false);
     return `<div class="card" style="margin-top:20px"><h2>Owner approval</h2>
-      <p class="small muted">${logins.length ? `${esc(logins.map((a) => a.full_name || a.email).join(", "))} can approve these in the client portal. Answers show here, and the consultant gets an email.` : `${esc(r.client_name || "This client")} has no client login yet${isAdmin() ? ". Add one under Admin > Client logins" : ". Ask an admin to add one"} so they can approve online.`}</p>
+      <p class="small muted">${logins.length ? `${esc(logins.map((a) => a.full_name || a.email).join(", "))} can approve these in the client portal. Answers show here, and the consultant, Kasey and accounting get one email with all of them.` : `${esc(r.client_name || "This client")} has no client login yet${isAdmin() ? ". Add one under Admin > Client logins" : ". Ask an admin to add one"} so they can approve online.`}</p>
       <div class="rlist approvals-list">${items.map((it) => `<div class="row"><div><div class="t">${esc(String(it.text || it.note || "").split("\n")[0].replace(/\*\*/g, ""))}</div>
         <div class="m">${esc([R.tierShort(it.tier), it.approver ? `Approve: ${it.approver}` : "", it.due ? `Due ${R.dueLabel(it)}` : "", it.owner_decision && it.owner_decision.note ? `“${it.owner_decision.note}”` : ""].filter(Boolean).join(" · "))}</div></div>${tag(it)}</div>`).join("")}</div></div>`;
   }
