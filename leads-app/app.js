@@ -331,6 +331,7 @@
     $("#whoName").textContent = state.me.full_name || state.me.email;
     $("#fullLeadsLink").href = "../leads.html" + Q;
     $("#dashLink").href = "../dashboard.html" + Q;
+    $("#sopsLink").href = "../sops.html" + Q;
     $("#ttLink").href = cfg.TIME_TRACKER_URL || "https://harmony-horticulture.github.io/time-tracker/";
     const menu = $("#menu");
     $("#menuBtn").onclick = (e) => { e.stopPropagation(); menu.classList.toggle("hidden"); };
