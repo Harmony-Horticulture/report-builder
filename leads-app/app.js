@@ -329,6 +329,7 @@
     $("#appView").classList.remove("hidden");
     $("#demoBanner").classList.toggle("hidden", S.mode !== "demo");
     $("#whoName").textContent = state.me.full_name || state.me.email;
+    $("#homeLink").href = "../home.html" + Q;
     $("#fullLeadsLink").href = "../leads.html" + Q;
     $("#dashLink").href = "../dashboard.html" + Q;
     $("#sopsLink").href = "../sops.html" + Q;

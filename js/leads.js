@@ -298,7 +298,8 @@
     $("#demoBanner").classList.toggle("hidden", S.mode !== "demo");
     const tt = esc(cfg.TIME_TRACKER_URL || "https://harmony-horticulture.github.io/time-tracker/");
     const q = S.mode === "demo" ? "?demo" : "";
-    $("#sideNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a>
+    $("#sideNav").innerHTML = `<a class="nav-link" href="home.html${q}">All apps</a>
+      <a class="nav-link" href="dashboard.html${q}">Dashboard</a>
       <button type="button" class="active" data-home>Leads</button>
       <button type="button" data-add>+ Add a lead</button>
       <a class="nav-link" href="leads-app/${q}">Pipeline board (Harmony Leads)</a>
@@ -309,7 +310,7 @@
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${tt}">Time tracker ↗</a>
       <a class="nav-link" href="${tt}#people">People ↗</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Home</a><button type="button" class="active" data-home>Leads</button><button type="button" data-add>+ Add</button><a class="nav-link" href="index.html">Reports</a><a class="nav-link" href="${tt}">Time</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><button type="button" class="active" data-home>Leads</button><button type="button" data-add>+ Add</button><a class="nav-link" href="index.html">Reports</a><a class="nav-link" href="${tt}">Time</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     $$("[data-home]").forEach((b) => (b.onclick = () => { location.hash = ""; }));
     $$("[data-add]").forEach((b) => (b.onclick = () => openAdd()));
     const out = async () => { await S.signOut(); location.reload(); };

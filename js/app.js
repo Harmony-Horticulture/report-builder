@@ -168,12 +168,12 @@
     const leadsLink = isAdmin() ? `<a class="nav-link" href="dashboard.html">Admin dashboard</a><a class="nav-link" href="leads.html">Leads</a><a class="nav-link" href="leads-app/">Harmony Leads board</a><a class="nav-link" href="statements.html">Statement check</a><a class="nav-link" href="flowers.html">Flower planner</a>` : "";
     // SOP library, for every role
     const sopsLink = `<a class="nav-link" href="sops.html${S.mode === "demo" ? "?demo" : ""}">SOPs</a>`;
-    $("#sideNav").innerHTML += `<div class="nav-label">Apps</div>${leadsLink}${sopsLink}<a class="nav-link" href="${tt}">Time tracker ↗</a>${isAdmin() ? `<a class="nav-link" href="${tt}#people">People ↗</a>` : ""}`;
+    $("#sideNav").innerHTML += `<div class="nav-label">Apps</div><a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a>${leadsLink}${sopsLink}<a class="nav-link" href="${tt}">Time tracker ↗</a>${isAdmin() ? `<a class="nav-link" href="${tt}#people">People ↗</a>` : ""}`;
     // Phone menu: the field tools first (the rest go under More)
     const btn = (n) => `<button type="button" data-route="${n.route}">${n.label}</button>`;
     const first = items.filter((n) => ["dashboard", "new"].includes(n.route));
     const rest = items.filter((n) => !["dashboard", "new"].includes(n.route));
-    $("#bottomNav").innerHTML = first.map(btn).join("") + `<a class="nav-link" href="${tt}">Time</a>` + sopsLink + rest.map(btn).join("") + (isAdmin() ? `<a class="nav-link" href="leads.html">Leads</a>` : "");
+    $("#bottomNav").innerHTML = first.map(btn).join("") + `<a class="nav-link" href="${tt}">Time</a>` + sopsLink + rest.map(btn).join("") + (isAdmin() ? `<a class="nav-link" href="leads.html">Leads</a>` : "") + `<a class="nav-link" href="home.html${S.mode === "demo" ? "?demo" : ""}">All apps</a>`;
     $$("[data-route]").forEach((b) => (b.onclick = () => go(b.dataset.route)));
   }
   function setActive(route) {
