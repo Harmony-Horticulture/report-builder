@@ -14,6 +14,9 @@
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
 //                        turn on automatic access-code texts (sms_to).
 //                        Without them the app keeps its Text code button.
+//   REPORT_CC            who is copied on every report email (comma
+//                        separated). Default: Kasey and accounting, plus
+//                        the consultant who wrote the report.
 //   APP_URL              the app's web address, e.g.
 //                        https://harmony-horticulture.github.io/report-builder/
 // =====================================================================
@@ -144,11 +147,19 @@ Deno.serve(async (req) => {
     if (!pass) return json({ error: "Email isn't set up yet. Add the GMAIL_APP_PASSWORD secret in Supabase (see docs/SETUP.md)." }, 500);
     const mailbox = Deno.env.get("GMAIL_USER") || "accounting@harmonyhorticulture.com";
     const replyTo = cons.email || user.email;
+    // The team is copied on every report email, so a client's "reply all"
+    // reaches everyone: the consultant who wrote it, Kasey and accounting.
+    // REPORT_CC (comma separated) replaces the default list. Access-code
+    // emails stay private and aren't copied.
+    const ccList = (Deno.env.get("REPORT_CC") || "kasey@harmonyhorticulture.com, accounting@harmonyhorticulture.com")
+      .split(/[\s,;]+/).concat(replyTo || "").map((x) => x.trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+    const cc = code_only ? [] : [...new Set(ccList)].filter((x) => x !== String(to || "").trim().toLowerCase());
     try {
       const mailer = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: mailbox, pass } });
       await mailer.sendMail({
         from: { name: "Harmony Horticulture", address: mailbox },
         to,
+        cc: cc.length ? cc : undefined,
         replyTo: replyTo || undefined, // client replies go to the consultant
         ...mail,
       });

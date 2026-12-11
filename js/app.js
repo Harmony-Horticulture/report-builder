@@ -1810,7 +1810,7 @@
       ${textArea("send:message", "", { placeholder: "A personal note (optional)", rows: 3, fmt: false, label: "Personal message (goes to everyone)" })}
       <p class="small" style="font-weight:600;margin-bottom:4px">What the client gets</p>
       <div class="email-preview" id="sPrev"></div>
-      <p class="hint">Replies go to ${esc(r.consultant.email || "you")}.${S.mode === "demo" ? " Demo mode: nothing is emailed; you'll get the links to try." : ""}</p>
+      <p class="hint">Replies go to ${esc(r.consultant.email || "you")}. Every email is copied to ${esc(r.consultant.email || "you")}, Kasey and accounting, so everyone sees replies and questions.${S.mode === "demo" ? " Demo mode: nothing is emailed; you'll get the links to try." : ""}</p>
       <div id="sErr" class="error-text"></div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="secondary" data-cancel>Cancel</button><button data-send>Send Report</button></div>`);
     const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
