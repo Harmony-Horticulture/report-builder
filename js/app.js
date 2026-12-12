@@ -1788,25 +1788,30 @@
     const how = (x) => [x.email ? esc(emailsText(x.email)) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
     const { m, close } = modal(`
       <h2>Send report</h2>
-      <label class="check send-who"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <b>Client</b> · the whole report${R.isEntry(r) ? ` ${esc(aAn(r.type_name))}` : ""}</label>
-      <div class="grid2">
-        <div class="field"><label for="sTo">Client email <span class="muted small" style="font-weight:400">(one or more, with commas)</span></label><input id="sTo" type="email" multiple value="${esc(r.contact_email)}" placeholder="owner@example.com, manager@example.com"></div>
-        <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}"></div>
-        <div class="field"><label for="sPhone">Client mobile <span class="muted small" style="font-weight:400">(optional, to text it)</span></label><input id="sPhone" type="tel" inputmode="tel" value="${esc(r.content._contact_phone || "")}" placeholder="480-555-0123"></div>
+      <div class="send-sec">
+        <label class="check send-who send-main"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <span><b>Client</b> · the whole report${R.isEntry(r) ? ` ${esc(aAn(r.type_name))}` : ""}</span></label>
+        <div class="field"><label for="sTo">Email</label><input id="sTo" type="email" multiple value="${esc(r.contact_email)}" placeholder="owner@example.com"><div class="hint">For more than one person, separate the emails with commas.</div></div>
+        <div class="grid2">
+          <div class="field"><label for="sName">Greet them as</label><input id="sName" value="${esc(r.contact_name)}" placeholder="First name"></div>
+          <div class="field"><label for="sPhone">Mobile <span class="opt">(optional)</span></label><input id="sPhone" type="tel" inputmode="tel" value="${esc(r.content._contact_phone || "")}" placeholder="480-555-0123"></div>
+        </div>
       </div>
-      ${recs.length ? `<p class="small" style="font-weight:600;margin:4px 0">Also send to</p>
-        ${recs.map((x) => {
+      <div class="send-sec">
+        <p class="send-h">Also send to</p>
+        ${recs.length ? recs.map((x) => {
           const n = count(x);
           const ok = (validEmails(x.email) || validPhone(x.phone)) && n !== 0;
           return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
             <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${esc(aAn(layoutType(r, x.layout).name))}` : ""}<br>
             <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
-        }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
-      <div class="grid2 send-more">
-        <div class="field"><label for="sMore">Anyone else? <span class="muted small" style="font-weight:400">(one or more emails, with commas)</span></label><input id="sMore" type="email" multiple placeholder="name@example.com"></div>
-        ${R.isEntry(r) ? `<div class="field"><label for="sMoreAs">They get</label><select id="sMoreAs"><option value="">The whole report, same as the client</option>${layoutTypes(r).filter((t) => t.id !== curLayout(r)).map((t) => `<option value="${esc(t.id)}">The whole report ${esc(aAn(t.name))}</option>`).join("")}</select></div>` : ""}
+        }).join("") : `<p class="hint">No one else is on this report. To add a property manager, team member or the landscaper for every send, use <b>Who gets this report</b> when editing.</p>`}
       </div>
-      <p class="hint" style="margin-top:-6px">For a one-off copy, for example an HOA manager or a neighbor. They aren't saved on the report; to send to someone every time, add them under <b>Who gets this report</b>.</p>
+      <div class="send-sec">
+        <p class="send-h">Anyone else?</p>
+        <p class="hint" style="margin:-2px 0 10px">A one-off copy, for example for an HOA manager. It isn't saved on the report.</p>
+        <div class="field"><label for="sMore">Email</label><input id="sMore" type="email" multiple placeholder="Add emails, separated by commas"></div>
+        ${R.isEntry(r) ? `<div class="field"><label for="sMoreAs">They get</label><select id="sMoreAs"><option value="">Same report as the client</option>${layoutTypes(r).filter((t) => t.id !== curLayout(r)).map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>` : ""}
+      </div>
       <div class="code-box">
         <label class="check"><input type="checkbox" id="sCodeOn" ${r.content._access_code ? "checked" : ""}> <span><b>Require an access code to open it</b><br><span class="small muted">For clients with privacy or NDA concerns. Everyone on this report uses the same 6-digit code, and it stays the same on this client's future reports.</span></span></label>
         <div id="sCodeRow" class="code-row ${r.content._access_code ? "" : "hidden"}"><span class="small">Code:</span> <b id="sCode" class="code-num">${esc(r.content._access_code || "")}</b> <button type="button" class="ghost small" id="sCodeNew">New code</button></div>
