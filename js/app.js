@@ -1802,6 +1802,11 @@
             <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${esc(aAn(layoutType(r, x.layout).name))}` : ""}<br>
             <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
         }).join("")}` : `<p class="hint">To send it to others too (a property manager, Stephanie, the landscaper), add them under <b>Who gets this report</b> when editing.</p>`}
+      <div class="grid2 send-more">
+        <div class="field"><label for="sMore">Anyone else? <span class="muted small" style="font-weight:400">(one or more emails, with commas)</span></label><input id="sMore" type="email" multiple placeholder="name@example.com"></div>
+        ${R.isEntry(r) ? `<div class="field"><label for="sMoreAs">They get</label><select id="sMoreAs"><option value="">The whole report, same as the client</option>${layoutTypes(r).filter((t) => t.id !== curLayout(r)).map((t) => `<option value="${esc(t.id)}">The whole report ${esc(aAn(t.name))}</option>`).join("")}</select></div>` : ""}
+      </div>
+      <p class="hint" style="margin-top:-6px">For a one-off copy, for example an HOA manager or a neighbor. They aren't saved on the report; to send to someone every time, add them under <b>Who gets this report</b>.</p>
       <div class="code-box">
         <label class="check"><input type="checkbox" id="sCodeOn" ${r.content._access_code ? "checked" : ""}> <span><b>Require an access code to open it</b><br><span class="small muted">For clients with privacy or NDA concerns. Everyone on this report uses the same 6-digit code, and it stays the same on this client's future reports.</span></span></label>
         <div id="sCodeRow" class="code-row ${r.content._access_code ? "" : "hidden"}"><span class="small">Code:</span> <b id="sCode" class="code-num">${esc(r.content._access_code || "")}</b> <button type="button" class="ghost small" id="sCodeNew">New code</button></div>
@@ -1834,7 +1839,10 @@
       if (clientOn && to && !validEmails(to)) { $("#sErr", m).textContent = emailList(to).length > 1 ? "One of the client emails doesn't look right. Put commas between them." : "That client email doesn't look right."; return; }
       if (clientOn && cPhone && !validPhone(cPhone)) { $("#sErr", m).textContent = "That client mobile number doesn't look right."; return; }
       if (clientOn && !to && !cPhone) { $("#sErr", m).textContent = "Enter the client's email or mobile number, or untick Client."; return; }
-      if (!clientOn && !extras.length) { $("#sErr", m).textContent = "Tick at least one person to send to."; return; }
+      const more = emailsText($("#sMore", m).value);
+      const moreAs = $("#sMoreAs", m) ? $("#sMoreAs", m).value : "";
+      if (more && !validEmails(more)) { $("#sErr", m).textContent = emailList(more).length > 1 ? "One of the emails under Anyone else doesn't look right. Put commas between them." : "The email under Anyone else doesn't look right."; return; }
+      if (!clientOn && !extras.length && !more) { $("#sErr", m).textContent = "Tick at least one person to send to, or add an email under Anyone else."; return; }
       const btn = ev.currentTarget;
       btn.disabled = true; btn.textContent = "Sending…";
       const message = msg.value.trim();
@@ -1892,6 +1900,21 @@
             const link = await whole();
             await each({ report: r, message, greet: x.name, extra: true });
             done.push({ name: x.name, email, phone, what: "the whole report", link, extra: true });
+          }
+        }
+        // One-off addresses typed under "Anyone else?"
+        if (more) {
+          btn.textContent = "Sending to the extra emails…";
+          if (moreAs) {
+            const rec = { id: recId(), name: "", gets: "all", layout: moreAs };
+            const copy = copyFor(r, rec);
+            const link = await share(copy, rec.id);
+            for (const one of emailList(more)) await S.sendReport({ report: r, to: one, message, greet: "", part: rec.id, extra: true, type_name: copy.type_name });
+            done.push({ name: more, email: more, phone: "", what: `the whole report ${aAn(copy.type_name)}`, link, extra: true, type_name: copy.type_name });
+          } else {
+            const link = await whole();
+            for (const one of emailList(more)) await S.sendReport({ report: r, to: one, message, greet: "", extra: true });
+            done.push({ name: more, email: more, phone: "", what: "the whole report", link, extra: true });
           }
         }
         close();
