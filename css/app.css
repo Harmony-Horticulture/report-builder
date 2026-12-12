@@ -325,6 +325,16 @@ td.num, th.num { text-align: right; }
 .view-as select { width: auto; max-width: 100%; }
 .send-who { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 10px; }
 .send-who input { margin-top: 4px; }
+/* Send report window: one section per group of people */
+.send-sec { border-top: 1px solid #ECE7E1; padding: 14px 0 2px; }
+.send-sec:first-of-type { border-top: 0; padding-top: 4px; }
+.send-h { font-weight: 700; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brown); margin: 0 0 8px; }
+.send-main { margin-bottom: 12px; }
+.send-sec .field { margin-bottom: 12px; }
+.send-sec .hint { font-size: 0.8rem; }
+label .opt { font-weight: 400; color: #777; }
+.modal input, .modal select { font-size: 0.95rem; }
+.modal input::placeholder, .modal textarea::placeholder { color: #A3A3A3; font-size: 0.9rem; }
 .sent-list { padding-left: 18px; }
 .sent-list li { margin-bottom: 6px; }
 .sent-list li { margin-bottom: 14px; }
@@ -361,7 +371,9 @@ td.num, th.num { text-align: right; }
 .rlist .row .t, .rlist .row .m { overflow-wrap: anywhere; }
 /* Access code on the send screen */
 .code-box { border: 1px solid #E5E0DA; border-radius: 10px; padding: 12px 14px; margin: 12px 0; background: #FAFAF8; }
-.code-box label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.code-box label { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; }
+.code-box label input { margin-top: 4px; }
+.code-box label .small { font-weight: 400; }
 .code-row { display: flex; gap: 12px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .code-num { font-family: Montserrat, sans-serif; font-weight: 700; font-size: 1.5rem; letter-spacing: 0.25em; color: var(--brown, #5F351B); }
 .code-notice { background: #EEF7E6; border-left: 4px solid #8AC641; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; margin: 12px 0; }
