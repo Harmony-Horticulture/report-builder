@@ -13,6 +13,8 @@
 alter table public.report_approvals add column if not exists notified_at timestamptz;
 -- Answers made before this change were already emailed one by one
 update public.report_approvals set notified_at = decided_at where notified_at is null;
+-- client-portal (service role) marks answers as emailed
+grant update (notified_at) on public.report_approvals to service_role;
 
 create or replace function public.portal_decide(p_report uuid, p_item text, p_decision text, p_note text, p_item_text text)
 returns void language plpgsql security definer set search_path = public as $$

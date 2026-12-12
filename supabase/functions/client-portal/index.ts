@@ -87,8 +87,9 @@ function waitingCount(content: any, answered: { item_id: string }[]): number {
 async function sendSummary(admin: any, reportId: string, app: string) {
   const m = mailer();
   if (!m) return;
-  const { data: rows } = await admin.from("report_approvals").update({ notified_at: new Date().toISOString() })
+  const { data: rows, error: ce } = await admin.from("report_approvals").update({ notified_at: new Date().toISOString() })
     .eq("report_id", reportId).is("notified_at", null).select("item_id, item_text, decision, note, decided_name, decided_at, decided_by");
+  if (ce) console.error("approval summary: claim", ce.message);
   if (!rows || !rows.length) return;
   try {
     const { data: r } = await admin.from("reports").select("id, consultant, property, client_name, type_name, report_date, user_id").eq("id", reportId).maybeSingle();
