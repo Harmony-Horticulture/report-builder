@@ -193,10 +193,12 @@ Deno.serve(async (req) => {
     // The team is copied on every report email, so a client's "reply all"
     // reaches everyone: the consultant who wrote it, Kasey and accounting.
     // REPORT_CC (comma separated) replaces the default list. Access-code
-    // emails stay private and aren't copied.
+    // emails and the approver's own email aren't copied.
     const ccList = (Deno.env.get("REPORT_CC") || "kasey@harmonyhorticulture.com, accounting@harmonyhorticulture.com")
       .split(/[\s,;]+/).concat(replyTo || "").map((x) => x.trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
-    const cc = code_only ? [] : [...new Set(ccList)].filter((x) => x !== String(to || "").trim().toLowerCase());
+    // The approver's email (with Sign in to approve) goes to the approver
+    // alone: the team hears about their answers in the "Owner answer" email.
+    const cc = code_only || toApprove ? [] : [...new Set(ccList)].filter((x) => x !== String(to || "").trim().toLowerCase());
     try {
       const mailer = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: mailbox, pass } });
       await mailer.sendMail({
