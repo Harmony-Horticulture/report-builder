@@ -102,7 +102,7 @@
       async remove(id) { db.jobs = db.jobs.filter((j) => j.id !== id); save(); },
       async settings() { return db.settings; },
       async saveSettings(s) { db.settings = s; save(); },
-      async clients() { return SEED.jobs.map((j, i) => ({ id: i + 1, name: j.client_name + " Residence", properties: [j.address] })); },
+      async clients() { return SEED.jobs.map((j, i) => ({ id: i + 1, name: j.client_name + " Residence", properties: [j.address] })).concat([{ id: 900, name: "Admin - Kasey Harman", properties: [] }, { id: 901, name: "Test Client", properties: [] }, { id: 902, name: "Anderson Residence", properties: ["1200 Oak Lane"] }]); },
       async materials() { return [{ name: "Mirimichi", unit: "bag", cost: 70 }, { name: "Omni Seed Cover / Compost", unit: "bag", cost: 5.4 }, { name: "MitoGro", unit: "lb", cost: 90 }, { name: "Watering can", unit: "each", cost: 15 }]; },
     };
   }
@@ -282,6 +282,48 @@
     return c ? c.id : null;
   }
 
+  // Real clients only: not the "Admin - Name" time-tracking entries,
+  // Harmony itself or test clients
+  const realClient = (c) => c && c.active !== false && !/^admin\b/i.test(c.name) && !/\btest\b/i.test(c.name) && !/^harmony horticulture$/i.test(c.name.trim());
+  // Branded client list that opens under the field (instead of the
+  // browser's own dropdown). onPick(client, or null when Enter is pressed on a typed name)
+  function clientPicker(input, { inline, skip, onPick }) {
+    const box = document.createElement("div");
+    box.className = "results" + (inline ? " inline" : "");
+    box.hidden = true;
+    input.setAttribute("autocomplete", "off");
+    input.insertAdjacentElement("afterend", box);
+    let hits = [], at = -1;
+    const addr = (c) => { const x = (c.properties || []).find((v) => v && v.toLowerCase() !== c.name.toLowerCase()); return x ? `<span class="small muted">${esc(x)}</span>` : ""; };
+    const draw = () => {
+      const q = input.value.trim().toLowerCase();
+      const starts = (c) => (q && c.name.toLowerCase().startsWith(q) ? 1 : 0);
+      hits = state.clients.filter((c) => realClient(c) && !(skip && skip(c)) && (!q || c.name.toLowerCase().includes(q) || (c.properties || []).some((x) => String(x).toLowerCase().includes(q))))
+        .sort((a, b) => starts(b) - starts(a) || a.name.localeCompare(b.name)).slice(0, 50);
+      at = Math.min(at, hits.length - 1);
+      box.innerHTML = hits.map((c, i) => `<button type="button" data-pick="${i}" class="${i === at ? "focus" : ""}"><span>${esc(c.name)}</span>${addr(c)}</button>`).join("")
+        || `<div class="none">No client by that name.${q ? " You can still add it as typed." : ""}</div>`;
+      $$("[data-pick]", box).forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); pick(hits[Number(b.dataset.pick)]); }));
+      box.hidden = false;
+    };
+    const pick = (c) => { if (c) input.value = c.name; box.hidden = true; at = -1; onPick(c); };
+    input.addEventListener("focus", draw);
+    input.addEventListener("input", () => { at = -1; draw(); });
+    input.addEventListener("blur", () => setTimeout(() => (box.hidden = true), 100));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (box.hidden) draw();
+        at = Math.max(0, Math.min(hits.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+        draw();
+        const f = $(".focus", box); if (f) f.scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (!box.hidden && at >= 0 && hits[at]) pick(hits[at]); else { box.hidden = true; onPick(null); }
+      } else if (e.key === "Escape" && !box.hidden) { e.stopPropagation(); box.hidden = true; }
+    });
+  }
+
   function modal(html) {
     const root = $("#modalRoot");
     root.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
@@ -327,17 +369,20 @@
   function openAddJob() {
     const { m, close } = modal(`
       <h2>Add a client to ${esc(state.season)}</h2>
-      <div class="field"><label for="ajName">Client</label><input id="ajName" list="ajList" placeholder="Start typing a client name"><datalist id="ajList">${state.clients.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div>
+      <div class="field fl-pick"><label for="ajName">Client</label><input id="ajName" placeholder="Start typing a client name"></div>
       <div class="btn-row" style="justify-content:flex-end"><button type="button" class="secondary" data-close>Cancel</button><button type="button" id="ajGo">Add</button></div>`);
-    $("#ajName", m).focus();
-    $("#ajGo", m).onclick = async () => {
+    const inSeason = new Set(seasonJobs().map((j) => j.client_id).filter(Boolean));
+    const add = async () => {
       const name = $("#ajName", m).value.trim();
-      if (!name) return;
-      const c = state.clients.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!name) return toast("Type or pick a client.", true);
+      const c = state.clients.find((x) => realClient(x) && x.name.toLowerCase() === name.toLowerCase());
       const j = blankJob(state.season, c ? c.name : name);
       if (c) { j.client_id = c.id; j.address = (c.properties || [])[0] || ""; }
       try { await S.save(j, myName()); state.jobs.push(j); close(); location.hash = "job=" + j.id; } catch (e) { fail(e); }
     };
+    clientPicker($("#ajName", m), { inline: true, skip: (c) => inSeason.has(c.id), onPick: (c) => { if (!c) add(); } });
+    $("#ajName", m).focus();
+    $("#ajGo", m).onclick = add;
   }
 
   // Rates, markups and crew
@@ -457,7 +502,7 @@
       <div class="card">
         <h2 style="margin-top:0">Job details</h2>
         <div class="grid4">
-          <div class="field"><label>Client</label><input data-job="client_name" list="clientList" value="${esc(job.client_name)}"></div>
+          <div class="field fl-pick"><label>Client</label><input data-job="client_name" value="${esc(job.client_name)}"></div>
           <div class="field"><label>Job address</label><input data-job="address" value="${esc(job.address)}"></div>
           <div class="field"><label>Install date</label><input data-job="install_date" type="date" value="${esc(job.install_date)}"></div>
           <div class="field"><label>Status</label><select data-job="status">${C.STATUSES.map((x) => `<option ${x === job.status ? "selected" : ""}>${x}</option>`).join("")}</select></div>
@@ -480,14 +525,18 @@
         <p class="small muted">Enter these lines on the estimate in QuickBooks, in this order.</p><div id="qbLines"></div></div>
       <datalist id="crewList">${s.crew.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist>
       <datalist id="matList">${state.materials.map((m) => `<option value="${esc(m.name)}">`).join("")}</datalist>
-      <datalist id="qbList">${s.qb_items.map(([i]) => `<option value="${esc(i)}">`).join("")}</datalist>
-      <datalist id="clientList">${state.clients.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist>`;
+      <datalist id="qbList">${s.qb_items.map(([i]) => `<option value="${esc(i)}">`).join("")}</datalist>`;
 
     $$("[data-job]").forEach((el) => (el.onchange = () => {
       job[el.dataset.job] = el.value;
       if (el.dataset.job === "client_name") { job.client_id = matchClient(el.value); $("h1").textContent = el.value; }
       changed(job); recalc(job);
     }));
+    clientPicker($('[data-job="client_name"]'), { onPick: (c) => {
+      if (!c) return;
+      $('[data-job="client_name"]').dispatchEvent(new Event("change"));
+      if (!job.address && c.properties && c.properties[0]) { job.address = c.properties[0]; $('[data-job="address"]').value = job.address; changed(job); }
+    } });
     $$("[data-mk]").forEach((el) => (el.onchange = () => { job.markups = job.markups || {}; job.markups[el.dataset.mk] = el.value === "" ? null : Number(el.value) / 100; changed(job); recalc(job); }));
     $$("[data-table]").forEach((t) => {
       const list = (job[t.dataset.table] = job[t.dataset.table] || []);
