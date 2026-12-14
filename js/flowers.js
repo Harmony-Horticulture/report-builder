@@ -3,8 +3,8 @@
 // one place, replacing the estimates and tally spreadsheets.
 //  - Season page: each client's job with flats, cost, client price and
 //    profit; season totals; copy a past season to start the next one
-//  - Job page: plants (flats worked out from plants needed), beds and
-//    pots for soil, labor, materials, QuickBooks estimate lines, and
+//  - Job page: property map (aerial view with a numbered pin and photos
+//    for each bed or pot), plants (flats worked out from plants needed), labor, materials, QuickBooks estimate lines, and
 //    ordered / used for leftovers and actual cost
 //  - Order list: every plant and material across the season, by client
 //  - Branded Excel download of the season
@@ -35,6 +35,22 @@
   function loadScript(src) {
     if (!loaded[src]) loaded[src] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Couldn't load " + src)); document.head.appendChild(s); });
     return loaded[src];
+  }
+  function loadCss(href) {
+    if (!loaded[href]) loaded[href] = new Promise((res) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; l.onload = res; l.onerror = res; document.head.appendChild(l); });
+    return loaded[href];
+  }
+  // Photos are shrunk before upload so they load quickly on a phone
+  async function shrinkPhoto(file, MAX) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error(`${file.name} isn't a photo this browser can open.`)); i.src = url; });
+      const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      const g = c.getContext("2d"); g.fillStyle = "#FFFFFF"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.82));
+    } finally { URL.revokeObjectURL(url); }
   }
   let toastTimer;
   function toast(msg, isError) {
@@ -84,10 +100,20 @@
       async saveSettings(s) { ok(await sb.from("report_settings").update({ flower_settings: s }).eq("id", 1)); },
       async clients() { const r = await sb.from("clients").select("id, name, properties").eq("active", true).order("name"); return r.error ? [] : r.data; },
       async materials() { const r = await sb.from("materials").select("name, unit, price, cost").eq("active", true).order("name"); return r.error ? [] : r.data; },
+      // Bed and pot photos: private folder, admins only (supabase/16_flower_photos.sql)
+      async uploadPhoto(blob) { const path = `${uid()}.jpg`; ok(await sb.storage.from("flower-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false })); return path; },
+      async photoUrls(paths) {
+        if (!paths.length) return {};
+        const { data, error } = await sb.storage.from("flower-photos").createSignedUrls(paths, 3600);
+        if (error) throw new Error(error.message);
+        const out = {}; (data || []).forEach((d) => { if (d.signedUrl) out[d.path] = d.signedUrl; }); return out;
+      },
     };
   }
   function demoStore() {
-    const KEY = "hh-flowers-demo-v1";
+    const KEY = "hh-flowers-demo-v1", PKEY = "hh-flowers-demo-photos";
+    let demoPhotos = {};
+    try { demoPhotos = JSON.parse(localStorage.getItem(PKEY) || "{}"); } catch (e) { demoPhotos = {}; }
     let db;
     try { db = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { db = null; }
     if (!db) db = { jobs: SEED.jobs.map((j) => ({ ...clone(j), id: uid(), season: SEED.season })), settings: null };
@@ -103,6 +129,13 @@
       async settings() { return db.settings; },
       async saveSettings(s) { db.settings = s; save(); },
       async clients() { return SEED.jobs.map((j, i) => ({ id: i + 1, name: j.client_name + " Residence", properties: [j.address] })).concat([{ id: 900, name: "Admin - Kasey Harman", properties: [] }, { id: 901, name: "Test Client", properties: [] }, { id: 902, name: "Anderson Residence", properties: ["1200 Oak Lane"] }]); },
+      async uploadPhoto(blob) {
+        const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+        const path = "demo-" + uid(); demoPhotos[path] = url;
+        try { localStorage.setItem(PKEY, JSON.stringify(demoPhotos)); } catch (e) { /* full: kept until the page closes */ }
+        return path;
+      },
+      async photoUrls(paths) { const o = {}; paths.forEach((x) => { if (demoPhotos[x]) o[x] = demoPhotos[x]; }); return o; },
       async materials() { return [{ name: "Mirimichi", unit: "bag", cost: 70 }, { name: "Omni Seed Cover / Compost", unit: "bag", cost: 5.4 }, { name: "MitoGro", unit: "lb", cost: 90 }, { name: "Watering can", unit: "each", cost: 15 }]; },
     };
   }
@@ -378,11 +411,23 @@
       const c = state.clients.find((x) => realClient(x) && x.name.toLowerCase() === name.toLowerCase());
       const j = blankJob(state.season, c ? c.name : name);
       if (c) { j.client_id = c.id; j.address = (c.properties || [])[0] || ""; }
-      try { await S.save(j, myName()); state.jobs.push(j); close(); location.hash = "job=" + j.id; } catch (e) { fail(e); }
+      const carried = carryOver(j);
+      try { await S.save(j, myName()); state.jobs.push(j); close(); location.hash = "job=" + j.id; if (carried) toast(carried); } catch (e) { fail(e); }
     };
     clientPicker($("#ajName", m), { inline: true, skip: (c) => inSeason.has(c.id), onPick: (c) => { if (!c) add(); } });
     $("#ajName", m).focus();
     $("#ajGo", m).onclick = add;
+  }
+
+  // A client's beds, pots, photos and map come with them from their last season
+  function carryOver(j) {
+    const same = (x) => x !== j && ((j.client_id && x.client_id === j.client_id) || String(x.client_name).trim().toLowerCase() === String(j.client_name).trim().toLowerCase());
+    const prev = state.jobs.filter((x) => same(x) && ((x.locations || []).length || x.map)).sort((a, b) => String(seasonKey(b.season)).localeCompare(String(seasonKey(a.season))))[0];
+    if (!prev) return "";
+    j.locations = clone(prev.locations || []);
+    if (prev.map) j.map = clone(prev.map);
+    if (!j.address) j.address = prev.address || "";
+    return `Brought over ${j.locations.length} beds and pots from ${prev.season}.`;
   }
 
   // Rates, markups and crew
@@ -446,9 +491,14 @@
     { h: "Pricing", f: [{ k: "category", label: "Markup", type: "select", options: ["Chemicals", "Other items", "Flowers - Wholesale", "Flowers - Retail"] }, { k: "qb_item", label: "QuickBooks item", type: "qb" }] },
     { h: "After the job", f: [{ k: "ordered", label: "Ordered", type: "number" }, { k: "used", label: "Used", type: "number" }] },
   ];
-  const LIST_HEAD = { plants: ["Plant", "How many", "Our cost", "Client price"], labor: ["Labor", "Hours", "Our cost", "Client price"], materials: ["Material", "Qty", "Our cost", "Client price"] };
-  const LOC_COLS = [{ k: "name", label: "Bed or pot location", w: 200 }, { k: "type", label: "Type", type: "select", options: ["Bed", "Pot", "Planter"], w: 90 },
-    { k: "exposure", label: "Exposure", w: 120 }, { k: "pots", label: "# of pots", type: "number", w: 70 }, { k: "sqft", label: "Bed sq ft", type: "number", w: 80 }];
+  const SUN = ["", "Full sun", "Part sun", "Part shade", "Full shade", "Reflected sun"];
+  const LOC_GROUPS = [
+    { h: "Bed or pot", f: [{ k: "name", label: "Name", ph: "Pool palms, front door pots", wide: true }, { k: "type", label: "Type", type: "select", options: ["Bed", "Pot", "Planter"] },
+      { k: "exposure", label: "Sun", type: "select", options: SUN.map((x) => [x, x || "Not set"]) }] },
+    { h: "Size (for soil)", f: [{ k: "sqft", label: "Bed sq ft", type: "number" }, { k: "pots", label: "Number of pots", type: "number" }, { k: "notes", label: "Notes", ph: "Drip on, gate code, under the palms", wide: true }] },
+  ];
+  const LIST_HEAD = { plants: ["Plant", "How many", "Our cost", "Client price"], labor: ["Labor", "Hours", "Our cost", "Client price"], materials: ["Material", "Qty", "Our cost", "Client price"], locations: ["Bed or pot", "Sun", "Size", "Photos"] };
+  const ADD_LABEL = { locations: "+ Add a bed or pot" };
   let openLine = null; // "plants:3": the line whose fields are showing
 
   function cell(col, v, full) {
@@ -461,15 +511,8 @@
     if (col.type === "number") return `<input ${attrs} type="number" inputmode="decimal" step="${col.step || "1"}" value="${esc(val)}">`;
     return `<input ${attrs} value="${esc(val)}">`;
   }
-  function table(name, cols, rows, calcHead) {
-    return `<div class="table-wrap"><table class="fl-edit" data-table="${name}">
-      <thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}${calcHead.map((h) => `<th class="num">${esc(h)}</th>`).join("")}<th></th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr data-i="${i}">${cols.map((c) => `<td>${cell(c, r[c.k])}</td>`).join("")}${calcHead.map((h, ci) => `<td class="num calc" data-calc="${name}:${i}:${ci}"></td>`).join("")}
-        <td><button type="button" class="ghost small" data-del aria-label="Remove line">✕</button></td></tr>`).join("")}</tbody></table></div>
-      <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">+ Add a line</button>`;
-  }
   // One line per row; the summary is filled in by recalc()
-  function lines(name, groups, rows) {
+  function lines(name, groups, rows, extra) {
     const head = LIST_HEAD[name];
     return `<div class="fl-lines" data-table="${name}">
       ${rows.length ? `<div class="fl-line-head"><span>${head[0]}</span><span class="num">${head[1]}</span><span class="num">${head[2]}</span><span class="num">${head[3]}</span><span></span></div>` : ""}
@@ -482,11 +525,18 @@
             <span class="fl-chev" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
           <div class="fl-form${open ? "" : " hidden"}">
             ${groups.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, r[c.k], true)}${c.tip ? `<div class="small muted">${esc(c.tip)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}
+            ${extra ? extra(r, i) : ""}
             <div class="btn-row fl-form-foot"><button type="button" class="danger small" data-del>Remove this line</button><button type="button" class="small" data-toggle>Done</button></div>
           </div></div>`;
       }).join("")}</div>
-      <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">+ Add a line</button>`;
+      <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">${ADD_LABEL[name] || "+ Add a line"}</button>`;
   }
+  // Inside an open bed or pot: its photos and its pin on the map
+  const locExtra = (r, i) => `
+    <div class="fl-group"><h3>Photos</h3><div class="fl-photos">
+      ${(r.photos || []).map((ph, pi) => `<div class="fl-photo"><button type="button" class="fl-photo-img" data-view="${esc(ph)}" aria-label="Open photo ${pi + 1}"><img data-src="${esc(ph)}" alt=""></button><button type="button" class="fl-photo-del" data-delphoto="${pi}" aria-label="Remove photo">✕</button></div>`).join("")}
+      <label class="fl-photo-add"><input type="file" accept="image/*" multiple data-addphoto hidden><span>+ Add photos</span><span class="small muted">Camera or library</span></label></div></div>
+    <div class="fl-group"><h3>On the map</h3><div class="btn-row"><button type="button" class="secondary small" data-place>${r.lat != null ? "Move the pin" : "Put it on the map"}</button>${r.lat != null ? `<button type="button" class="ghost small" data-unpin>Take the pin off</button>` : ""}</div></div>`;
 
   function renderJob(id) {
     const job = state.jobs.find((j) => j.id === id);
@@ -512,13 +562,15 @@
         </div>
         <p class="small muted" id="jobWarn"></p>
       </div>
-      <div class="card"><h2 style="margin-top:0">1. Plants</h2>
+      <div class="card"><h2 style="margin-top:0">1. Property map, beds and pots</h2>
+        <p class="small muted">Find the property, then add each bed or pot: tap <strong>+ Add a bed or pot</strong> and tap the map where it is. Add photos so anyone can find it on install day.</p>
+        <div id="mapSlot"></div>
+        ${lines("locations", LOC_GROUPS, job.locations || [], locExtra)}
+        <p class="small muted" id="soilNote" style="margin-top:12px"></p>
+        <button type="button" class="ghost small" id="addSoil">Put the compost bags in materials</button></div>
+      <div class="card"><h2 style="margin-top:0">2. Plants</h2>
         <p class="small muted">One line per plant. Tap a line to see or change it. Type how many plants you need and the app works out the flats.</p>
         ${lines("plants", PLANT_GROUPS, job.plants)}</div>
-      <div class="card"><h2 style="margin-top:0">2. Beds and pots (for soil)</h2>
-        <p class="small muted" id="soilNote"></p>
-        ${table("locations", LOC_COLS, job.locations || [], [])}
-        <button type="button" class="ghost small" id="addSoil" style="margin-top:8px">Put the compost bags in materials</button></div>
       <div class="card"><h2 style="margin-top:0">3. Labor</h2>${lines("labor", LABOR_GROUPS, job.labor)}</div>
       <div class="card"><h2 style="margin-top:0">4. Materials</h2>${lines("materials", MAT_GROUPS, job.materials)}</div>
       <div class="card"><div class="btn-row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">5. QuickBooks estimate</h2><button type="button" class="secondary small" id="copyQB">Copy lines</button></div>
@@ -563,8 +615,10 @@
       const name = b.dataset.add;
       const blank = { plants: { unit: "Flat", per_flat: 16, cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale" }, labor: { hours: null }, materials: { qty: 1, category: "Other items", qb_item: "Other" }, locations: { type: "Bed" } }[name];
       (job[name] = job[name] || []).push({ ...blank });
-      if (name !== "locations") openLine = `${name}:${job[name].length - 1}`;
+      openLine = `${name}:${job[name].length - 1}`;
+      if (name === "locations") mapCtl.placing = job[name].length - 1;
       changed(job); renderKeep(job);
+      if (name === "locations" && mapCtl.map) { $("#mapSlot").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
       const rows = $$(`[data-table="${name}"] [data-i]`);
       const last = rows[rows.length - 1];
       if (last) { const i = $("input", last); if (i) i.focus(); }
@@ -578,6 +632,22 @@
       else job.materials.push({ item: mat ? mat.name : "Omni Seed Cover / Compost", unit: "bag", qty: sl.bags, cost: mat ? Number(mat.cost != null ? mat.cost : mat.price) : null, category: "Other items", qb_item: "Compost" });
       changed(job); renderKeep(job); toast(`${sl.bags} bags of compost in materials.`);
     };
+    const locOf = (el) => (job.locations || [])[Number(el.closest("[data-i]").dataset.i)];
+    $$('[data-table="locations"] [data-addphoto]').forEach((inp) => (inp.onchange = async () => {
+      const loc = locOf(inp), files = [...inp.files];
+      if (!files.length) return;
+      toast(files.length > 1 ? `Adding ${files.length} photos…` : "Adding the photo…");
+      try {
+        for (const f of files) { const path = await S.uploadPhoto(await shrinkPhoto(f, DEMO ? 900 : 1600)); (loc.photos = loc.photos || []).push(path); }
+        changed(job); renderKeep(job); toast("Photo added.");
+      } catch (e) { fail(e); }
+    }));
+    $$('[data-table="locations"] [data-delphoto]').forEach((b) => (b.onclick = () => { const loc = locOf(b); loc.photos.splice(Number(b.dataset.delphoto), 1); changed(job); renderKeep(job); }));
+    $$('[data-table="locations"] [data-view]').forEach((b) => (b.onclick = () => { const src = photoCache[b.dataset.view]; if (src) modal(`<img src="${esc(src)}" alt="" class="fl-photo-big"><div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button type="button" data-close>Close</button></div>`); }));
+    $$('[data-table="locations"] [data-place]').forEach((b) => (b.onclick = () => { mapCtl.placing = Number(b.closest("[data-i]").dataset.i); mapHint(); if (mapCtl.map) $("#mapSlot").scrollIntoView({ behavior: "smooth", block: "center" }); }));
+    $$('[data-table="locations"] [data-unpin]').forEach((b) => (b.onclick = () => { const loc = locOf(b); delete loc.lat; delete loc.lng; changed(job); renderKeep(job); }));
+    showPhotos();
+    mountMap(job).catch(fail);
     $("#copyQB").onclick = async () => {
       const t = C.jobTotals(job, state.settings);
       const text = t.qbLines.map((q) => [q.item, q.desc, q.qty, q.rate.toFixed(2), q.amount.toFixed(2)].join("\t")).join("\n");
@@ -615,6 +685,12 @@
         $("label", f("cost")).textContent = each ? "Our cost per plant" : "Our cost per flat";
       }
     });
+    (job.locations || []).forEach((l, i) => {
+      setSum("locations", i, `${i + 1}. ${l.name || "New bed or pot"}`, [l.type, l.notes].filter(Boolean).join(" · "), l.lat == null ? "No pin" : "");
+      setCalc("locations", i, 0, esc(l.exposure || ""));
+      setCalc("locations", i, 1, [l.sqft ? `${l.sqft} sq ft` : "", l.pots ? `${l.pots} ${l.pots === 1 ? "pot" : "pots"}` : ""].filter(Boolean).join(", "));
+      setCalc("locations", i, 2, (l.photos || []).length ? String(l.photos.length) : "");
+    });
     t.labor.forEach((x, i) => {
       const l = x.l;
       setSum("labor", i, [l.person, l.task].filter(Boolean).join(" · "), l.actual_hours != null && l.actual_hours !== "" ? `Actual: ${l.actual_hours} hrs` : "", x.c.missingRate ? "No hourly cost" : "");
@@ -638,6 +714,174 @@
     $("#qbLines").innerHTML = t.qbLines.length ? `<div class="table-wrap"><table><thead><tr><th>Product / service</th><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th><th class="num">Our cost</th></tr></thead>
       <tbody>${t.qbLines.map((q) => `<tr><td>${esc(q.item)}</td><td>${esc(q.desc)}</td><td class="num">${q.qty}</td><td class="num">${money(q.rate)}</td><td class="num">${money(q.amount)}</td><td class="num muted">${money(q.cost)}</td></tr>`).join("")}
       <tr><td colspan="4"><strong>Estimate total</strong></td><td class="num"><strong>${money(t.price)}</strong></td><td class="num muted">${money(t.cost)}</td></tr></tbody></table></div>` : `<p class="muted">Add plants, labor or materials.</p>`;
+  }
+
+  // =====================================================================
+  // Property map: an aerial view with a numbered pin for each bed or pot.
+  // Imagery and address lookup: Esri (ArcGIS Location Platform), with the
+  // admin's free key saved in the flower settings. Sample mode uses Esri's
+  // public imagery so the page can be tried without a key.
+  // The map is made once and moved into each job page, so opening a line
+  // doesn't redraw it.
+  // =====================================================================
+  const HOME = [33.5312, -111.9426]; // Paradise Valley, when there's no address yet
+  const mapCtl = { el: null, map: null, pins: null, jobId: null, job: null, placing: null, ready: false, tileErrors: 0 };
+  const photoCache = {};
+  const mapKey = () => (state.settings && state.settings.map_key) || cfg.MAP_KEY || "";
+
+  async function showPhotos() {
+    const imgs = $$("img[data-src]");
+    const need = [...new Set(imgs.map((i) => i.dataset.src).filter((x) => !photoCache[x]))];
+    if (need.length) { try { Object.assign(photoCache, await S.photoUrls(need)); } catch (e) { console.warn(e); } }
+    imgs.forEach((i) => { if (photoCache[i.dataset.src]) i.src = photoCache[i.dataset.src]; });
+  }
+
+  function mapHint(msg) {
+    const h = mapCtl.el && $(".fl-map-hint", mapCtl.el);
+    if (!h) return;
+    const job = mapCtl.job, loc = job && mapCtl.placing != null ? (job.locations || [])[mapCtl.placing] : null;
+    const text = msg || (loc ? `Tap the map where ${loc.name ? `“${esc(loc.name)}”` : `bed or pot ${mapCtl.placing + 1}`} is.` : "");
+    h.innerHTML = text ? `<span>${text}</span>${loc ? ` <button type="button" class="ghost small" data-cancelplace>Cancel</button>` : ""}` : "";
+    h.hidden = !text;
+    const c = $("[data-cancelplace]", h);
+    if (c) c.onclick = () => { mapCtl.placing = null; mapHint(); };
+    mapCtl.el.classList.toggle("placing", !!loc);
+  }
+
+  async function geocode(addr) {
+    const key = mapKey();
+    const u = new URL(key ? "https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates" : "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates");
+    u.search = new URLSearchParams({ f: "json", singleLine: addr, maxLocations: "1", sourceCountry: "USA", location: `${HOME[1]},${HOME[0]}`, ...(key ? { token: key } : {}) }).toString();
+    const r = await (await fetch(u)).json();
+    if (r.error) throw new Error(/token|key/i.test(r.error.message || "") ? "The aerial map key doesn't work. Check it with Map setup." : r.error.message);
+    const c = r.candidates && r.candidates[0];
+    return c && c.score >= 75 ? { lat: c.location.y, lng: c.location.x } : null;
+  }
+  async function goToAddress(job, quiet) {
+    if (!job.address) { if (!quiet) toast("Type the job address under Job details first.", true); return false; }
+    try {
+      const at = await geocode(job.address);
+      if (!at) { if (!quiet) toast("Couldn't find that address. Drag the map to the property instead.", true); return false; }
+      mapCtl.map.setView([at.lat, at.lng], 19);
+      job.map = { lat: at.lat, lng: at.lng, zoom: 19 }; changed(job);
+      return true;
+    } catch (e) { if (!quiet) fail(e); return false; }
+  }
+
+  function openMapSetup() {
+    const { m, close } = modal(`
+      <h2>Set up the aerial map</h2>
+      <p>The map uses Esri's satellite imagery and address search. It needs a free key, set up once:</p>
+      <ol class="small">
+        <li>Go to <a href="https://location.arcgis.com" target="_blank" rel="noopener">location.arcgis.com</a> and sign up for a free ArcGIS Location Platform account.</li>
+        <li>Open the developer dashboard and create a new <strong>API key</strong>. Give it access to <strong>static basemap tiles</strong> and <strong>geocoding</strong>. Limit it to the website <strong>harmony-horticulture.github.io</strong> and set it to expire in a year.</li>
+        <li>Copy the key and paste it here.</li>
+      </ol>
+      <p class="small muted">The free plan covers far more map views and address look-ups than we use each month.</p>
+      <div class="field"><label for="mkKey">Map key</label><input id="mkKey" value="${esc(mapKey())}" placeholder="AAPT…" autocomplete="off"></div>
+      <div class="btn-row" style="justify-content:flex-end"><button type="button" class="secondary" data-close>Cancel</button><button type="button" id="mkSave">Save</button></div>`);
+    $("#mkSave", m).onclick = async () => {
+      const key = $("#mkKey", m).value.trim();
+      const next = { ...(state.settings || {}), map_key: key };
+      try {
+        await S.saveSettings(next); state.settings = next; close();
+        if (mapCtl.map) { mapCtl.map.remove(); }
+        Object.assign(mapCtl, { el: null, map: null, pins: null, jobId: null, tileErrors: 0 });
+        route(); toast(key ? "Map key saved." : "Map key removed.");
+      } catch (e) { fail(e); }
+    };
+  }
+
+  async function mountMap(job) {
+    const slot = $("#mapSlot");
+    if (!slot) return;
+    const key = mapKey();
+    if (!DEMO && !key) {
+      slot.innerHTML = `<div class="fl-map-setup"><strong>Aerial map</strong><p class="small">See the property from above, with a numbered pin for each bed and pot. It takes a free map key, set up once.</p><button type="button" class="secondary small" id="mapSetup">Set up the aerial map</button></div>`;
+      $("#mapSetup").onclick = openMapSetup;
+      return;
+    }
+    await Promise.all([loadCss("vendor/leaflet/leaflet.css?v=1.9.4"), loadScript("vendor/leaflet/leaflet.js?v=1.9.4")]);
+    if (!$("#mapSlot") || location.hash.indexOf(job.id) < 0) return; // moved on while loading
+    const L = window.L;
+    if (!mapCtl.el) {
+      mapCtl.el = document.createElement("div");
+      mapCtl.el.className = "fl-map-wrap";
+      mapCtl.el.innerHTML = `<div class="fl-map-bar"><button type="button" class="secondary small" data-mapgo>Go to the address</button><button type="button" class="secondary small" data-mapme>Where am I</button><span style="flex:1"></span><button type="button" class="ghost small" data-mapsetup>Map setup</button></div>
+        <div class="fl-map-hint" hidden></div><div class="fl-map"></div>`;
+      const map = L.map($(".fl-map", mapCtl.el), { maxZoom: 21, zoomControl: true, tap: true });
+      const url = key
+        ? `https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/static/tile/{z}/{y}/{x}?token=${encodeURIComponent(key)}`
+        : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+      L.tileLayer(url, { maxNativeZoom: 19, maxZoom: 21, attribution: 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | Esri, Maxar, Earthstar Geographics' })
+        .on("tileerror", () => { if (++mapCtl.tileErrors === 8 && key) mapHint("The aerial photos aren't loading. The map key may be wrong or expired: check it with Map setup."); })
+        .addTo(map);
+      map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+      mapCtl.pins = L.layerGroup().addTo(map);
+      map.on("click", (e) => {
+        const j = mapCtl.job;
+        if (!j || mapCtl.placing == null) return;
+        const loc = (j.locations || [])[mapCtl.placing];
+        const i = mapCtl.placing;
+        mapCtl.placing = null; mapHint();
+        if (!loc) return;
+        loc.lat = Math.round(e.latlng.lat * 1e7) / 1e7; loc.lng = Math.round(e.latlng.lng * 1e7) / 1e7;
+        openLine = `locations:${i}`;
+        changed(j); renderKeep(j);
+        const line = $(`[data-table="locations"] [data-i="${i}"]`);
+        if (line) line.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      map.on("moveend", () => {
+        const j = mapCtl.job;
+        if (!mapCtl.ready || !j) return;
+        const c = map.getCenter();
+        j.map = { lat: Math.round(c.lat * 1e6) / 1e6, lng: Math.round(c.lng * 1e6) / 1e6, zoom: map.getZoom() };
+        changed(j);
+      });
+      map.on("locationfound", (e) => { L.circleMarker(e.latlng, { radius: 8, color: "#FFFFFF", weight: 3, fillColor: "#2F80ED", fillOpacity: 1 }).addTo(mapCtl.pins); });
+      map.on("locationerror", () => toast("Couldn't get your location. Allow location for this site and try again.", true));
+      $("[data-mapgo]", mapCtl.el).onclick = () => goToAddress(mapCtl.job);
+      $("[data-mapme]", mapCtl.el).onclick = () => map.locate({ setView: true, maxZoom: 19 });
+      $("[data-mapsetup]", mapCtl.el).onclick = openMapSetup;
+      $("[data-mapsetup]", mapCtl.el).hidden = DEMO && !key;
+      mapCtl.map = map;
+    }
+    slot.appendChild(mapCtl.el);
+    mapCtl.job = job;
+    const map = mapCtl.map;
+    map.invalidateSize();
+    if (mapCtl.jobId !== job.id) {
+      mapCtl.jobId = job.id; mapCtl.ready = false; mapCtl.placing = null;
+      const pinned = (job.locations || []).filter((l) => l.lat != null);
+      if (job.map) map.setView([job.map.lat, job.map.lng], job.map.zoom || 19);
+      else if (pinned.length) map.fitBounds(L.latLngBounds(pinned.map((l) => [l.lat, l.lng])).pad(0.3), { maxZoom: 20 });
+      else {
+        map.setView(HOME, 13);
+        if (job.address) await goToAddress(job, true);
+      }
+      setTimeout(() => { if (mapCtl.job === job) mapCtl.ready = true; }, 600);
+    }
+    drawPins(job);
+    mapHint();
+  }
+
+  function drawPins(job) {
+    const L = window.L;
+    if (!L || !mapCtl.pins) return;
+    mapCtl.pins.clearLayers();
+    (job.locations || []).forEach((loc, i) => {
+      if (loc.lat == null) return;
+      const icon = L.divIcon({ className: `fl-pin ${String(loc.type || "Bed").toLowerCase()}`, html: `<span>${i + 1}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+      const mk = L.marker([loc.lat, loc.lng], { icon, draggable: true, title: loc.name || `Bed or pot ${i + 1}` })
+        .bindTooltip(`${i + 1}. ${esc(loc.name || "Bed or pot")}`, { direction: "top", offset: [0, -14] })
+        .addTo(mapCtl.pins);
+      mk.on("dragend", () => { const p = mk.getLatLng(); loc.lat = Math.round(p.lat * 1e7) / 1e7; loc.lng = Math.round(p.lng * 1e7) / 1e7; changed(job); });
+      mk.on("click", () => {
+        openLine = `locations:${i}`; renderKeep(job);
+        const line = $(`[data-table="locations"] [data-i="${i}"]`);
+        if (line) line.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    });
   }
 
   // =====================================================================
