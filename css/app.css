@@ -424,3 +424,6 @@ a.home-link { display: block; line-height: 0; }
 .ps-thumb { position: relative; }
 .ps-more { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,0.65); color: #fff; font-style: normal; font-size: 0.65rem; font-weight: 700; border-radius: 6px; padding: 0 4px; }
 .photo-count { font-size: 0.82rem; color: #5F351B; margin-top: 4px; }
+
+/* Branded suggestion list for any typed field with a list (js/picker.js) */
+.results.hh-suggest { position: fixed; top: auto; right: auto; margin-top: 0; z-index: 1000; max-height: 280px; overflow-y: auto; }

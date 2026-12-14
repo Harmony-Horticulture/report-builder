@@ -68,7 +68,9 @@
     const billRate = num(l.rate) != null ? num(l.rate) : num(crew.rate);
     const price = r2(billRate != null ? hours * billRate : priceOf(cost, markupOf(job, S, "Labor"), job.method || S.method));
     const ah = num(l.actual_hours);
-    return { hours, costRate: rate, cost, price, qb_item: l.qb_item || crew.qb_item || "Labor", actualCost: ah != null ? r2(ah * (rate || 0)) : null, missingRate: rate == null && hours > 0 };
+    // The client's hourly rate: typed, from the crew list, or our cost with the labor markup
+    const clientRate = billRate != null ? billRate : rate != null ? r2(priceOf(rate, markupOf(job, S, "Labor"), job.method || S.method)) : null;
+    return { hours, costRate: rate, cost, price, clientRate, rateFromMarkup: billRate == null, laborMarkup: markupOf(job, S, "Labor"), qb_item: l.qb_item || crew.qb_item || "Labor", actualCost: ah != null ? r2(ah * (rate || 0)) : null, missingRate: rate == null && hours > 0 };
   }
   function materialLine(m, job, S) {
     const qty = num(m.qty) || 0;
