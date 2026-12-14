@@ -226,6 +226,7 @@
     const m = h.match(/job=([\w-]+)/);
     if (m) return renderJob(m[1]);
     if (h === "#order") return renderOrder();
+    if (h === "#plants") return renderPlantList();
     return renderSeason();
   }
 
@@ -283,6 +284,7 @@
         <div class="btn-row" style="margin-bottom:12px"><h2 style="margin:0;flex:1">${esc(state.season)}</h2>
           <a class="btn secondary" href="flowers.html${DEMO ? "?demo" : ""}#order">Order list</a>
           <button type="button" class="secondary" id="dlSeason">Download Excel</button>
+          <a class="btn secondary" href="flowers.html${DEMO ? "?demo" : ""}#plants">Plant list</a>
           <button type="button" class="secondary" id="settingsBtn">Rates and markups</button>
           <button type="button" id="addJob">+ Add a client</button></div>
         ${jobs.length ? `<div class="table-wrap"><table class="fl-season">
@@ -320,26 +322,25 @@
   const realClient = (c) => c && c.active !== false && !/^admin\b/i.test(c.name) && !/\btest\b/i.test(c.name) && !/^harmony horticulture$/i.test(c.name.trim());
   // Branded client list that opens under the field (instead of the
   // browser's own dropdown). onPick(client, or null when Enter is pressed on a typed name)
-  function clientPicker(input, { inline, skip, onPick }) {
+  // A branded list that opens under a field (instead of the browser's
+  // own dropdown). find(q) gives the matches, row(item) draws one,
+  // onPick(item, or null when Enter is pressed on what was typed).
+  function listPicker(input, { inline, find, row, value, none, onPick }) {
     const box = document.createElement("div");
     box.className = "results" + (inline ? " inline" : "");
     box.hidden = true;
     input.setAttribute("autocomplete", "off");
     input.insertAdjacentElement("afterend", box);
     let hits = [], at = -1;
-    const addr = (c) => { const x = (c.properties || []).find((v) => v && v.toLowerCase() !== c.name.toLowerCase()); return x ? `<span class="small muted">${esc(x)}</span>` : ""; };
     const draw = () => {
       const q = input.value.trim().toLowerCase();
-      const starts = (c) => (q && c.name.toLowerCase().startsWith(q) ? 1 : 0);
-      hits = state.clients.filter((c) => realClient(c) && !(skip && skip(c)) && (!q || c.name.toLowerCase().includes(q) || (c.properties || []).some((x) => String(x).toLowerCase().includes(q))))
-        .sort((a, b) => starts(b) - starts(a) || a.name.localeCompare(b.name)).slice(0, 50);
+      hits = find(q).slice(0, 50);
       at = Math.min(at, hits.length - 1);
-      box.innerHTML = hits.map((c, i) => `<button type="button" data-pick="${i}" class="${i === at ? "focus" : ""}"><span>${esc(c.name)}</span>${addr(c)}</button>`).join("")
-        || `<div class="none">No client by that name.${q ? " You can still add it as typed." : ""}</div>`;
+      box.innerHTML = hits.map((c, i) => `<button type="button" data-pick="${i}" class="${i === at ? "focus" : ""}">${row(c)}</button>`).join("") || `<div class="none">${none(q)}</div>`;
       $$("[data-pick]", box).forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); pick(hits[Number(b.dataset.pick)]); }));
       box.hidden = false;
     };
-    const pick = (c) => { if (c) input.value = c.name; box.hidden = true; at = -1; onPick(c); };
+    const pick = (c) => { if (c) input.value = value(c); box.hidden = true; at = -1; onPick(c); };
     input.addEventListener("focus", draw);
     input.addEventListener("input", () => { at = -1; draw(); });
     input.addEventListener("blur", () => setTimeout(() => (box.hidden = true), 100));
@@ -354,6 +355,65 @@
         e.preventDefault();
         if (!box.hidden && at >= 0 && hits[at]) pick(hits[at]); else { box.hidden = true; onPick(null); }
       } else if (e.key === "Escape" && !box.hidden) { e.stopPropagation(); box.hidden = true; }
+    });
+  }
+  function clientPicker(input, { inline, skip, onPick }) {
+    const addr = (c) => { const x = (c.properties || []).find((v) => v && v.toLowerCase() !== c.name.toLowerCase()); return x ? `<span class="small muted">${esc(x)}</span>` : ""; };
+    listPicker(input, {
+      inline, onPick, value: (c) => c.name,
+      find: (q) => {
+        const starts = (c) => (q && c.name.toLowerCase().startsWith(q) ? 1 : 0);
+        return state.clients.filter((c) => realClient(c) && !(skip && skip(c)) && (!q || c.name.toLowerCase().includes(q) || (c.properties || []).some((x) => String(x).toLowerCase().includes(q))))
+          .sort((a, b) => starts(b) - starts(a) || a.name.localeCompare(b.name));
+      },
+      row: (c) => `<span>${esc(c.name)}</span>${addr(c)}`,
+      none: (q) => `No client by that name.${q ? " You can still add it as typed." : ""}`,
+    });
+  }
+
+  // =====================================================================
+  // Plant list: every plant we use, with its size, flat count and price,
+  // to pick from on a job. Starts with the Fall 2026 sheet; admins add
+  // spring flowers and change prices. Kept in the flower settings.
+  // =====================================================================
+  const PLANT_KEYS = ["plant", "variety", "color", "size", "unit", "per_flat", "cost", "cost_basis", "qb_item"];
+  const plantKey = (p) => [p.plant, p.variety, p.color, p.size, p.unit === "Each" ? "each" : p.per_flat].map((x) => String(x == null ? "" : x).trim().toLowerCase()).join("|");
+  const plantName = (p) => [p.plant, p.variety].filter(Boolean).join(" · ");
+  const comesAs = (p) => (p.unit === "Each" ? "Single plants" : `Flat of ${p.per_flat || "?"}`);
+  function seedPlants() {
+    const seen = new Map();
+    (SEED.jobs || []).forEach((j) => (j.plants || []).forEach((p) => {
+      if (!p.plant) return;
+      const x = { id: uid(), season: "Fall" };
+      PLANT_KEYS.forEach((k) => (x[k] = p[k] == null ? "" : p[k]));
+      const k = plantKey(x);
+      if (!seen.has(k)) seen.set(k, x);
+    }));
+    return [...seen.values()].sort((a, b) => plantName(a).localeCompare(plantName(b)));
+  }
+  const plantList = () => {
+    if (!state.settings || !Array.isArray(state.settings.plants)) state.settings = { ...(state.settings || {}), plants: seedPlants() };
+    return state.settings.plants;
+  };
+  let plantSaveTimer = null;
+  function savePlantList(now) {
+    clearTimeout(plantSaveTimer);
+    const go = async () => { try { await S.saveSettings(state.settings); const el = $("#plSave"); if (el) el.textContent = "Saved"; } catch (e) { fail(e); } };
+    const el = $("#plSave"); if (el) el.textContent = "Saving…";
+    if (now) return go();
+    plantSaveTimer = setTimeout(go, 800);
+  }
+  function plantPicker(input, onPick) {
+    listPicker(input, {
+      value: (p) => p.plant,
+      find: (q) => {
+        const words = q.split(/\s+/).filter(Boolean);
+        const hay = (p) => [p.plant, p.variety, p.color, p.size].join(" ").toLowerCase();
+        return plantList().filter((p) => words.every((w) => hay(p).includes(w)));
+      },
+      row: (p) => `<span>${esc(plantName(p))}</span><span class="small muted">${esc([p.color, p.size, comesAs(p), p.cost !== "" && p.cost != null ? money(Number(p.cost)) : "", p.season].filter(Boolean).join(" · "))}</span>`,
+      none: (q) => (q ? "Not on the plant list. Keep typing to add it by hand, then tap Save to the plant list." : "The plant list is empty."),
+      onPick,
     });
   }
 
@@ -483,19 +543,21 @@
   const LABOR_GROUPS = [
     { h: "Who and what", f: [{ k: "person", label: "Who", type: "crew" }, { k: "task", label: "Task", wide: true }] },
     { h: "Hours and rates", f: [{ k: "hours", label: "Bid hours", type: "number", step: "0.25" }, { k: "cost", label: "Our cost / hr", type: "number", step: "0.01", ph: "from crew list" },
-      { k: "rate", label: "Client rate / hr", type: "number", step: "0.01", ph: "uses markup" }] },
+      { k: "rate", label: "Client rate / hr", type: "number", step: "0.01", ph: "uses markup", tip: "Worked out from our cost and the labor markup. Type a rate only to override it." }] },
     { h: "After the job", f: [{ k: "actual_hours", label: "Actual hours", type: "number", step: "0.25" }] },
   ];
   const MAT_GROUPS = [
-    { h: "Item", f: [{ k: "item", label: "Item", type: "material", wide: true }, { k: "qty", label: "Bid qty", type: "number", step: "0.5" }, { k: "unit", label: "Unit", ph: "bag, lb" }, { k: "cost", label: "Our cost / unit", type: "number", step: "0.01" }] },
+    { h: "Item", f: [{ k: "item", label: "Item", type: "material", wide: true }, { k: "qty", label: "Bid qty", type: "number", step: "0.5" }, { k: "unit", label: "Unit", type: "unit" }, { k: "cost", label: "Our cost / unit", type: "number", step: "0.01" }] },
     { h: "Pricing", f: [{ k: "category", label: "Markup", type: "select", options: ["Chemicals", "Other items", "Flowers - Wholesale", "Flowers - Retail"] }, { k: "qb_item", label: "QuickBooks item", type: "qb" }] },
     { h: "After the job", f: [{ k: "ordered", label: "Ordered", type: "number" }, { k: "used", label: "Used", type: "number" }] },
   ];
+  // Same units as the time tracker's materials log (Stephanie's feedback)
+  const MATERIAL_UNITS = ["tbsp", "tsp", "cup", "oz", "fl oz", "lb", "gallon", "quart", "ft", "yard", "each", "bag", "lid"];
   const SUN = ["", "Full sun", "Part sun", "Part shade", "Full shade", "Reflected sun"];
   const LOC_GROUPS = [
     { h: "Bed or pot", f: [{ k: "name", label: "Name", ph: "Pool palms, front door pots", wide: true }, { k: "type", label: "Type", type: "select", options: ["Bed", "Pot", "Planter"] },
       { k: "exposure", label: "Sun", type: "select", options: SUN.map((x) => [x, x || "Not set"]) }] },
-    { h: "Size (for soil)", f: [{ k: "sqft", label: "Bed sq ft", type: "number" }, { k: "pots", label: "Number of pots", type: "number" }, { k: "notes", label: "Notes", ph: "Drip on, gate code, under the palms", wide: true }] },
+    { h: "Size (for soil)", f: [{ k: "sqft", label: "Bed sq ft", type: "number" }, { k: "pots", label: "Number of", type: "number" }, { k: "notes", label: "Notes", ph: "Drip on, gate code, under the palms", wide: true }] },
   ];
   const LIST_HEAD = { plants: ["Plant", "How many", "Our cost", "Client price"], labor: ["Labor", "Hours", "Our cost", "Client price"], materials: ["Material", "Qty", "Our cost", "Client price"], locations: ["Bed or pot", "Sun", "Size", "Photos"] };
   const ADD_LABEL = { locations: "+ Add a bed or pot" };
@@ -505,6 +567,10 @@
     const val = v == null ? "" : v;
     const attrs = `data-k="${col.k}"${full ? "" : ` style="width:${col.w || 90}px"`}${col.ph ? ` placeholder="${esc(col.ph)}"` : ""}`;
     if (col.type === "select") return `<select ${attrs}>${col.options.map((o) => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${ov === val ? "selected" : ""}>${esc(ol)}</option>`; }).join("")}</select>`;
+    if (col.type === "unit") {
+      const opts = !val || MATERIAL_UNITS.includes(val) ? MATERIAL_UNITS : [val, ...MATERIAL_UNITS];
+      return `<select ${attrs}><option value="">Unit…</option>${opts.map((u) => `<option value="${esc(u)}" ${u === val ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>`;
+    }
     if (col.type === "crew") return `<input ${attrs} list="crewList" value="${esc(val)}">`;
     if (col.type === "material") return `<input ${attrs} list="matList" value="${esc(val)}">`;
     if (col.type === "qb") return `<input ${attrs} list="qbList" value="${esc(val)}">`;
@@ -531,6 +597,9 @@
       }).join("")}</div>
       <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">${ADD_LABEL[name] || "+ Add a line"}</button>`;
   }
+  // Inside an open plant line: save a plant typed by hand to the plant list
+  const plantExtra = (r) => (r.plant && !plantList().some((p) => plantKey(p) === plantKey(r))
+    ? `<div class="fl-group"><button type="button" class="ghost small" data-saveplant>+ Save to the plant list</button> <span class="small muted">So it can be picked next time.</span></div>` : "");
   // Inside an open bed or pot: its photos and its pin on the map
   const locExtra = (r, i) => `
     <div class="fl-group"><h3>Photos</h3><div class="fl-photos">
@@ -570,7 +639,7 @@
         <button type="button" class="ghost small" id="addSoil">Put the compost bags in materials</button></div>
       <div class="card"><h2 style="margin-top:0">2. Plants</h2>
         <p class="small muted">One line per plant. Tap a line to see or change it. Type how many plants you need and the app works out the flats.</p>
-        ${lines("plants", PLANT_GROUPS, job.plants)}</div>
+        ${lines("plants", PLANT_GROUPS, job.plants, plantExtra)}</div>
       <div class="card"><h2 style="margin-top:0">3. Labor</h2>${lines("labor", LABOR_GROUPS, job.labor)}</div>
       <div class="card"><h2 style="margin-top:0">4. Materials</h2>${lines("materials", MAT_GROUPS, job.materials)}</div>
       <div class="card"><div class="btn-row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">5. QuickBooks estimate</h2><button type="button" class="secondary small" id="copyQB">Copy lines</button></div>
@@ -604,7 +673,7 @@
         // Picking a material fills its unit and cost; picking a person fills nothing (rates come from the crew list)
         if (t.dataset.table === "materials" && k === "item") {
           const m = state.materials.find((x) => x.name.toLowerCase() === el.value.toLowerCase());
-          if (m) { row.unit = row.unit || m.unit; if (row.cost == null) row.cost = m.cost != null ? Number(m.cost) : m.price != null ? Number(m.price) : null; changed(job); return renderKeep(job); }
+          if (m) { row.unit = m.unit || row.unit || "each"; if (row.cost == null) row.cost = m.cost != null ? Number(m.cost) : m.price != null ? Number(m.price) : null; changed(job); return renderKeep(job); }
         }
         if (t.dataset.table === "plants" && k === "unit") return (changed(job), renderKeep(job));
         changed(job); recalc(job);
@@ -632,6 +701,24 @@
       else job.materials.push({ item: mat ? mat.name : "Omni Seed Cover / Compost", unit: "bag", qty: sl.bags, cost: mat ? Number(mat.cost != null ? mat.cost : mat.price) : null, category: "Other items", qb_item: "Compost" });
       changed(job); renderKeep(job); toast(`${sl.bags} bags of compost in materials.`);
     };
+    $$('[data-table="plants"] [data-k="plant"]').forEach((inp) => {
+      inp.parentElement.classList.add("fl-pick");
+      plantPicker(inp, (p) => {
+        if (!p) return;
+        const row = job.plants[Number(inp.closest("[data-i]").dataset.i)];
+        PLANT_KEYS.forEach((k) => (row[k] = p[k] === "" ? (k === "cost" || k === "per_flat" ? null : "") : p[k]));
+        row.units = null;
+        changed(job); renderKeep(job);
+        const pl = $(`[data-table="plants"] .fl-line.open [data-k="plants"]`); if (pl) pl.focus();
+      });
+    });
+    $$('[data-table="plants"] [data-saveplant]').forEach((b) => (b.onclick = () => {
+      const r = job.plants[Number(b.closest("[data-i]").dataset.i)];
+      const x = { id: uid(), season: "" };
+      PLANT_KEYS.forEach((k) => (x[k] = r[k] == null ? "" : r[k]));
+      plantList().push(x); plantList().sort((a, c) => plantName(a).localeCompare(plantName(c)));
+      savePlantList(true); renderKeep(job); toast(`${plantName(x)} is on the plant list.`);
+    }));
     const locOf = (el) => (job.locations || [])[Number(el.closest("[data-i]").dataset.i)];
     $$('[data-table="locations"] [data-addphoto]').forEach((inp) => (inp.onchange = async () => {
       const loc = locOf(inp), files = [...inp.files];
@@ -688,18 +775,32 @@
     (job.locations || []).forEach((l, i) => {
       setSum("locations", i, `${i + 1}. ${l.name || "New bed or pot"}`, [l.type, l.notes].filter(Boolean).join(" · "), l.lat == null ? "No pin" : "");
       setCalc("locations", i, 0, esc(l.exposure || ""));
-      setCalc("locations", i, 1, [l.sqft ? `${l.sqft} sq ft` : "", l.pots ? `${l.pots} ${l.pots === 1 ? "pot" : "pots"}` : ""].filter(Boolean).join(", "));
+      const word = String(l.type || "Bed").toLowerCase();
+      setCalc("locations", i, 1, [l.sqft ? `${l.sqft} sq ft` : "", l.pots ? `${l.pots} ${word}${l.pots === 1 ? "" : "s"}` : ""].filter(Boolean).join(", "));
+      // "Number of beds / pots / planters" follows the type
+      const lab = $(`[data-table="locations"] [data-i="${i}"] [data-f="pots"] label`);
+      if (lab) lab.textContent = `Number of ${word}s`;
       setCalc("locations", i, 2, (l.photos || []).length ? String(l.photos.length) : "");
     });
     t.labor.forEach((x, i) => {
       const l = x.l;
       setSum("labor", i, [l.person, l.task].filter(Boolean).join(" · "), l.actual_hours != null && l.actual_hours !== "" ? `Actual: ${l.actual_hours} hrs` : "", x.c.missingRate ? "No hourly cost" : "");
+      // Show the marked-up client rate in the empty field, so it isn't blank
+      const rl = $(`[data-table="labor"] [data-i="${i}"] [data-f="rate"] input`);
+      if (rl) rl.placeholder = x.c.clientRate == null ? "fill in our cost first" : `${money(x.c.clientRate)}${!x.c.rateFromMarkup ? " from crew list" : x.c.laborMarkup ? ` (${Math.round(x.c.laborMarkup * 100)}% markup)` : " (labor markup is 0%)"}`;
       setCalc("labor", i, 0, `${x.c.hours} hrs`); setCalc("labor", i, 1, money(x.c.cost)); setCalc("labor", i, 2, money(x.c.price));
     });
     t.materials.forEach((x, i) => {
       const m = x.m;
       setSum("materials", i, m.item || "", [m.qb_item, x.c.leftover == null ? "" : `${x.c.leftover} left over`].filter(Boolean).join(" · "));
-      setCalc("materials", i, 0, `${m.qty == null ? "" : m.qty} ${esc(m.unit || "")}`); setCalc("materials", i, 1, money(x.c.cost)); setCalc("materials", i, 2, money(x.c.price));
+      // Like the time tracker: the unit and its price sit beside the quantity
+      const known = state.materials.find((x) => x.name.toLowerCase() === String(m.item || "").toLowerCase());
+      const ml = $(`[data-table="materials"] [data-i="${i}"] [data-f="unit"]`);
+      if (ml) {
+        let hint = $(".small", ml); if (!hint) { hint = document.createElement("div"); hint.className = "small muted"; ml.appendChild(hint); }
+        hint.textContent = known ? `From the price list${known.price != null ? `: ${money(Number(known.price))} / ${known.unit || "each"}` : ""}` : m.item ? "Not on the price list: pick its unit" : "";
+      }
+      setCalc("materials", i, 0, `${m.qty == null ? "" : m.qty} ${esc(m.unit || "")}${m.unit && m.cost != null ? `<span class="small muted">${money(m.cost)} / ${esc(m.unit)}</span>` : ""}`); setCalc("materials", i, 1, money(x.c.cost)); setCalc("materials", i, 2, money(x.c.price));
     });
     $("#jobStats").innerHTML = `
       <div class="stat"><div class="label">Flats</div><div class="num">${t.flats}</div></div>
@@ -883,6 +984,73 @@
         const line = $(`[data-table="locations"] [data-i="${i}"]`);
         if (line) line.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
+    });
+  }
+
+  // =====================================================================
+  // Plant list page
+  // =====================================================================
+  const LIB_GROUPS = [
+    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" },
+      { k: "season", label: "Season", type: "select", options: [["", "Any season"], ["Spring", "Spring"], ["Fall", "Fall"]] }] },
+    { h: "How it comes", f: [{ k: "unit", label: "Comes as", type: "select", options: [["Flat", "Flats"], ["Each", "Single plants"]] }, { k: "per_flat", label: "Plants in a flat", type: "number" }] },
+    { h: "Cost", f: [{ k: "cost", label: "Our cost per flat", type: "number", step: "0.01" }, { k: "cost_basis", label: "That cost", type: "select", options: [["Tax incl.", "Already includes tax"], ["Pre-tax", "Is before tax"]] },
+      { k: "qb_item", label: "Bought", type: "select", options: [["Flowers - Wholesale", "Wholesale"], ["Flowers - Retail", "Retail"]] }] },
+  ];
+  let plFilter = { q: "", season: "" }, plOpen = null;
+  function renderPlantList() {
+    const all = plantList();
+    const words = plFilter.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = all.map((p, i) => ({ p, i })).filter(({ p }) => (!plFilter.season || p.season === plFilter.season || !p.season) && words.every((w) => [p.plant, p.variety, p.color, p.size].join(" ").toLowerCase().includes(w)));
+    const chip = (v, l) => `<button type="button" class="fl-chip${plFilter.season === v ? " on" : ""}" data-season="${v}">${l}</button>`;
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow"><a href="#">← ${esc(state.season || "Flower planner")}</a></p><h1>Plant list</h1></div>
+        <div class="btn-row"><span class="small muted" id="plSave"></span><button type="button" id="plAdd">+ Add a plant</button></div></div>
+      <div class="card">
+        <p class="small muted" style="margin-top:0">Every plant we use, to pick from on a job: start typing in a plant line's Plant box. It started with the Fall 2026 sheet. Add spring flowers here, and keep prices current.</p>
+        <div class="fl-pl-tools"><input id="plSearch" type="search" placeholder="Search plants, colors, sizes" value="${esc(plFilter.q)}"><div class="fl-chips">${chip("", "All")}${chip("Spring", "Spring")}${chip("Fall", "Fall")}</div></div>
+        <p class="small muted">${shown.length} of ${all.length} plants</p>
+        <div class="fl-lines" data-table="library">
+          <div class="fl-line-head"><span>Plant</span><span class="num">Comes as</span><span class="num">Cost</span><span class="num">Season</span><span></span></div>
+          ${shown.map(({ p, i }) => {
+            const open = plOpen === p.id;
+            return `<div class="fl-line${open ? " open" : ""}" data-i="${i}">
+              <button type="button" class="fl-sum" data-toggle aria-expanded="${open}">
+                <span class="fl-what"><strong>${esc(plantName(p)) || `<span class="muted">New plant</span>`}</strong><span class="small muted">${esc([p.color, p.size].filter(Boolean).join(" · "))}</span></span>
+                <span class="num" data-l="Comes as">${esc(comesAs(p))}</span><span class="num" data-l="Cost">${p.cost !== "" && p.cost != null ? money(Number(p.cost)) : `<span class="badge pending">No cost</span>`}</span><span class="num" data-l="Season">${esc(p.season || "Any")}</span>
+                <span class="fl-chev" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
+              <div class="fl-form${open ? "" : " hidden"}">
+                ${LIB_GROUPS.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, p[c.k], true)}</div>`).join("")}</div></div>`).join("")}
+                <div class="btn-row fl-form-foot"><button type="button" class="danger small" data-del>Remove from the list</button><button type="button" class="small" data-toggle>Done</button></div>
+              </div></div>`;
+          }).join("") || `<p class="muted" style="padding:12px">No plants match.</p>`}
+        </div>
+      </div>`;
+    const keep = () => { const y = window.scrollY; renderPlantList(); window.scrollTo(0, y); };
+    $("#plSearch").oninput = (e) => { plFilter.q = e.target.value; const pos = e.target.selectionStart; renderPlantList(); const n = $("#plSearch"); n.focus(); n.setSelectionRange(pos, pos); };
+    $$("[data-season]").forEach((b) => (b.onclick = () => { plFilter.season = b.dataset.season; renderPlantList(); }));
+    $("#plAdd").onclick = () => {
+      const x = { id: uid(), plant: "", variety: "", color: "", size: "", unit: "Flat", per_flat: 16, cost: "", cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale", season: plFilter.season || "Spring" };
+      all.unshift(x); plOpen = x.id; plFilter.q = ""; renderPlantList();
+      const n = $(`[data-table="library"] .fl-line.open [data-k="plant"]`); if (n) n.focus();
+    };
+    $$('[data-table="library"] [data-i]').forEach((line) => {
+      const p = all[Number(line.dataset.i)];
+      $$("[data-toggle]", line).forEach((b) => (b.onclick = () => {
+        plOpen = plOpen === p.id ? null : p.id;
+        if (!plOpen) all.sort((a, c) => plantName(a).localeCompare(plantName(c)));
+        keep();
+      }));
+      $$("[data-k]", line).forEach((el) => (el.onchange = () => {
+        const k = el.dataset.k;
+        p[k] = el.type === "number" ? (el.value === "" ? "" : Number(el.value)) : el.value;
+        if (k === "unit" && p.unit === "Each") p.per_flat = 1;
+        savePlantList(); keep();
+      }));
+      const d = $("[data-del]", line);
+      if (d) d.onclick = () => { all.splice(all.indexOf(p), 1); plOpen = null; savePlantList(true); keep(); };
+      const unit = $('[data-k="unit"]', line);
+      if (unit && unit.value === "Each") { $('[data-f="per_flat"]', line).classList.add("hidden"); $('[data-f="cost"] label', line).textContent = "Our cost per plant"; }
     });
   }
 

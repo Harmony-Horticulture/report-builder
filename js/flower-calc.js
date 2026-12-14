@@ -6,7 +6,7 @@
 //  - flats needed = plants ÷ plants per flat, rounded up (or a typed override)
 //  - markup by category, Multiply (cost × (1 + markup)) or
 //    Divide (cost ÷ (1 − markup))
-//  - soil: pots × cu ft per pot + bed sq ft × depth, in bags
+//  - soil: pots and planters × cu ft per pot + bed sq ft × depth, in bags
 // Works in the browser (window.FlowerCalc) and in Node (for tests).
 // =====================================================================
 (function (root) {
@@ -68,7 +68,9 @@
     const billRate = num(l.rate) != null ? num(l.rate) : num(crew.rate);
     const price = r2(billRate != null ? hours * billRate : priceOf(cost, markupOf(job, S, "Labor"), job.method || S.method));
     const ah = num(l.actual_hours);
-    return { hours, costRate: rate, cost, price, qb_item: l.qb_item || crew.qb_item || "Labor", actualCost: ah != null ? r2(ah * (rate || 0)) : null, missingRate: rate == null && hours > 0 };
+    // The client's hourly rate: typed, from the crew list, or our cost with the labor markup
+    const clientRate = billRate != null ? billRate : rate != null ? r2(priceOf(rate, markupOf(job, S, "Labor"), job.method || S.method)) : null;
+    return { hours, costRate: rate, cost, price, clientRate, rateFromMarkup: billRate == null, laborMarkup: markupOf(job, S, "Labor"), qb_item: l.qb_item || crew.qb_item || "Labor", actualCost: ah != null ? r2(ah * (rate || 0)) : null, missingRate: rate == null && hours > 0 };
   }
   function materialLine(m, job, S) {
     const qty = num(m.qty) || 0;
@@ -78,7 +80,9 @@
     return { cost, price, actualCost: o != null ? r2(o * (num(m.cost) || 0)) : null, leftover: o != null && u != null ? o - u : null };
   }
   function soil(job, S) {
-    const cf = (job.locations || []).reduce((t, l) => t + (num(l.pots) || 0) * S.soil_per_pot + (num(l.sqft) || 0) * (S.soil_depth_in / 12), 0);
+    // Beds go by square feet; the count adds soil only for pots and planters
+    const potSoil = (l) => (l.type === "Bed" ? 0 : (num(l.pots) || 0) * S.soil_per_pot);
+    const cf = (job.locations || []).reduce((t, l) => t + potSoil(l) + (num(l.sqft) || 0) * (S.soil_depth_in / 12), 0);
     return { cf: r2(cf), bags: cf ? Math.ceil(cf / S.bag_cf) : 0 };
   }
 
