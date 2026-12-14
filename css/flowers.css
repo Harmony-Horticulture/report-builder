@@ -39,3 +39,9 @@
   .fl-fields { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 820px) { .fl-sum .num::before { content: attr(data-l); display: block; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); } }
+
+/* Client picker: a branded list under the field */
+.fl-pick .results button { display: flex; flex-direction: column; gap: 1px; }
+.fl-pick .results button .small { font-weight: 400; }
+.fl-pick .results button.focus, .fl-pick .results button:hover { background: #F2FAF5; color: var(--green); }
+.results.inline { position: static; margin-top: 6px; max-height: 260px; box-shadow: none; }
