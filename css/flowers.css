@@ -76,3 +76,7 @@
 .fl-chip { background: var(--white); color: var(--green); border: 1px solid var(--green); border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; font-weight: 600; }
 .fl-chip.on { background: var(--green); color: var(--white); }
 [data-table="plants"] .fl-pick .results button .small { white-space: normal; }
+
+/* Flowers vs herbs and vegetables on a job */
+.fl-kind-head { margin: 18px 0 6px; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--pink); }
+.fl-chips + .fl-chips { margin-left: 8px; }

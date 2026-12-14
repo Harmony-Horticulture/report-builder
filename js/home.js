@@ -55,7 +55,7 @@
     { group: "office", who: "admin", icon: "dash", name: "Admin dashboard", what: "Cash, money owed to us and what we owe, at a glance.", href: "dashboard.html" + q },
     { group: "office", who: "admin", icon: "forecast", name: "Cash forecast", what: "What's coming in and going out over the next weeks.", href: "dashboard.html" + q + "#forecast" },
     { group: "office", who: "admin", icon: "statement", name: "Statement check", what: "Check a vendor statement against QuickBooks before paying.", href: "statements.html" + q },
-    { group: "office", who: "admin", icon: "flower", name: "Flower planner", what: "Seasonal flower jobs, pricing and the order list.", href: "flowers.html" + q },
+    { group: "office", who: "admin", icon: "flower", name: "Flower and garden planner", what: "Seasonal flowers, herbs and vegetables: pricing and the order list.", href: "flowers.html" + q },
     { group: "office", who: "admin", icon: "timereports", name: "Time reports", what: "Everyone's time, Not billed yet, and the QuickBooks files.", href: TT + "#review" },
     { group: "office", who: "admin", icon: "people", name: "People and access", what: "Invite someone, set their role (admin, consultant, technician) or switch them off.", href: TT + "#people" },
   ];

@@ -119,6 +119,20 @@
     };
   }
 
+  // Flowers vs herbs and vegetables. A plant's own kind wins; otherwise guess from its name.
+  const KINDS = ["Flower", "Herb", "Vegetable"];
+  const HERBS = /\b(basil|chamomile|chives|cilantro|dill|fennel|mint|oregano|parsley|rosemary|sage|thyme|lavender|tarragon|marjoram|lemongrass|lemon balm|stevia)\b/i;
+  const VEG = /\b(broccoli|brussels|cabbage|cauliflower|kale|leeks?|lettuce|romaine|radicchio|chard|spinach|arugula|carrots?|beets?|peas\b(?!.*sweet)|onions?|garlic(?! chives)|tomato(es)?|peppers?|squash|zucchini|cucumbers?|beans|eggplant|radish(es)?|bok choy|collards?|celery|strawberr(y|ies))\b/i;
+  function kindOf(p) {
+    if (p && KINDS.includes(p.kind)) return p.kind;
+    const n = String((p && p.plant) || "");
+    if (/sweet pea|ornamental/i.test(n)) return "Flower";
+    if (HERBS.test(n) || /garlic chives/i.test(n)) return "Herb";
+    if (VEG.test(n)) return "Vegetable";
+    return "Flower";
+  }
+  const isFlower = (p) => kindOf(p) === "Flower";
+
   // The season's order list: every plant and material across jobs, by client
   function seasonTally(jobs, settings) {
     const S = settingsWith(settings);
@@ -129,7 +143,7 @@
         const c = plantLine(p, j, S);
         const label = p.unit === "Each" ? `Each${p.size ? ` (${p.size})` : ""}` : `Flat (${p.per_flat || 1}${p.size ? ` x ${p.size}` : ""})`;
         const key = [p.plant, p.variety, p.color, label].map((x) => String(x || "").trim().toLowerCase()).join("|");
-        if (!plants.has(key)) plants.set(key, { plant: p.plant, variety: p.variety, color: p.color, unit: label, per: p.unit === "Each" ? 1 : p.per_flat || 1, by: {}, units: 0, plants: 0, cost: 0 });
+        if (!plants.has(key)) plants.set(key, { kind: kindOf(p), plant: p.plant, variety: p.variety, color: p.color, unit: label, per: p.unit === "Each" ? 1 : p.per_flat || 1, by: {}, units: 0, plants: 0, cost: 0 });
         const t = plants.get(key);
         t.by[j.client_name] = (t.by[j.client_name] || 0) + c.units;
         t.units += c.units; t.plants += c.bidPlants; t.cost = r2(t.cost + c.cost);
@@ -142,11 +156,11 @@
         t.qty += num(m.qty) || 0; t.cost = r2(t.cost + materialLine(m, j, S).cost);
       });
     });
-    const sortP = (a, b) => String(a.plant).localeCompare(String(b.plant)) || String(a.variety || "").localeCompare(String(b.variety || ""));
+    const sortP = (a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || String(a.plant).localeCompare(String(b.plant)) || String(a.variety || "").localeCompare(String(b.variety || ""));
     return { clients, plants: [...plants.values()].sort(sortP), materials: [...mats.values()].sort((a, b) => String(a.item).localeCompare(String(b.item))) };
   }
 
-  const api = { DEFAULT_SETTINGS, STATUSES, settingsWith, plantLine, laborLine, materialLine, jobTotals, seasonTally, soil };
+  const api = { KINDS, kindOf, isFlower, DEFAULT_SETTINGS, STATUSES, settingsWith, plantLine, laborLine, materialLine, jobTotals, seasonTally, soil };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FlowerCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

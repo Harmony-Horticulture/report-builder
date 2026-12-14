@@ -171,7 +171,7 @@
       state.me = await S.me();
       if (!state.me) return showAuth();
       if (!state.me.active) return showAuth("Your account is switched off. Ask an admin.");
-      if (state.me.role !== "admin") return showAuth("The flower planner is for admins.");
+      if (state.me.role !== "admin") return showAuth("The flower and garden planner is for admins.");
       [state.jobs, state.settings, state.clients, state.materials] = await Promise.all([S.jobs(), S.settings().catch(() => null), S.clients(), S.materials()]);
     } catch (e) {
       $("#loading").classList.add("hidden");
@@ -188,7 +188,7 @@
     $("#sideNav").innerHTML = `<a class="nav-link" href="home.html${q}">All apps</a>
       <a class="nav-link" href="dashboard.html${q}">Dashboard</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
-      <a class="nav-link active" href="flowers.html${q}#">Flower planner</a>
+      <a class="nav-link active" href="flowers.html${q}#">Flower and garden planner</a>
       <a class="nav-link" href="statements.html${q}">Statement check</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
       <a class="nav-link" href="sops.html${q}">SOPs</a>
@@ -265,7 +265,7 @@
     const sum = (f) => totals.reduce((a, x) => a + (f(x) || 0), 0);
     const tone = { Draft: "sent", "Sent to client": "new", Approved: "approved", Ordered: "approved", Installed: "approved", Billed: "sent" };
     $("#view").innerHTML = `
-      <div class="page-head"><div><p class="eyebrow">Admin · seasonal flowers, from estimate to install</p><h1>Flower planner</h1></div>
+      <div class="page-head"><div><p class="eyebrow">Admin · seasonal flowers, herbs and vegetables, from estimate to install</p><h1>Flower and garden planner</h1></div>
         <div class="btn-row">
           ${seasons.length ? `<select id="seasonSel" aria-label="Season">${seasons.map((s) => `<option ${s === state.season ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>` : ""}
           <button type="button" class="secondary" id="newSeason">Start a new season</button>
@@ -376,7 +376,7 @@
   // to pick from on a job. Starts with the Fall 2026 sheet; admins add
   // spring flowers and change prices. Kept in the flower settings.
   // =====================================================================
-  const PLANT_KEYS = ["plant", "variety", "color", "size", "unit", "per_flat", "cost", "cost_basis", "qb_item"];
+  const PLANT_KEYS = ["kind", "plant", "variety", "color", "size", "unit", "per_flat", "cost", "cost_basis", "qb_item"];
   const plantKey = (p) => [p.plant, p.variety, p.color, p.size, p.unit === "Each" ? "each" : p.per_flat].map((x) => String(x == null ? "" : x).trim().toLowerCase()).join("|");
   const plantName = (p) => [p.plant, p.variety].filter(Boolean).join(" · ");
   const comesAs = (p) => (p.unit === "Each" ? "Single plants" : `Flat of ${p.per_flat || "?"}`);
@@ -403,13 +403,13 @@
     if (now) return go();
     plantSaveTimer = setTimeout(go, 800);
   }
-  function plantPicker(input, onPick) {
+  function plantPicker(input, fits, onPick) {
     listPicker(input, {
       value: (p) => p.plant,
       find: (q) => {
         const words = q.split(/\s+/).filter(Boolean);
         const hay = (p) => [p.plant, p.variety, p.color, p.size].join(" ").toLowerCase();
-        return plantList().filter((p) => words.every((w) => hay(p).includes(w)));
+        return plantList().filter((p) => fits(p) && words.every((w) => hay(p).includes(w)));
       },
       row: (p) => `<span>${esc(plantName(p))}</span><span class="small muted">${esc([p.color, p.size, comesAs(p), p.cost !== "" && p.cost != null ? money(Number(p.cost)) : "", p.season].filter(Boolean).join(" · "))}</span>`,
       none: (q) => (q ? "Not on the plant list. Keep typing to add it by hand, then tap Save to the plant list." : "The plant list is empty."),
@@ -532,8 +532,11 @@
   // each; tapping a line opens its fields underneath, in labeled groups,
   // so nothing scrolls sideways. Beds and pots stay a small table.
   // A select's options can be [stored value, what people see].
+  // Flower, herb or vegetable; a plant without one is guessed from its name
+  const KIND_COL = { k: "kind", label: "Kind", type: "select", options: [["Flower", "Flower"], ["Herb", "Herb"], ["Vegetable", "Vegetable"]], def: (r) => C.kindOf(r) };
+  const colVal = (c, r) => (r[c.k] == null || r[c.k] === "") && c.def ? c.def(r) : r[c.k];
   const PLANT_GROUPS = [
-    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" }, { k: "where", label: "Where it goes", ph: "Front pots, bed by the gate", wide: true }] },
+    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" }, KIND_COL, { k: "where", label: "Where it goes", ph: "Front pots, bed by the gate", wide: true }] },
     { h: "How many", f: [{ k: "plants", label: "Plants needed", type: "number" }, { k: "unit", label: "Comes as", type: "select", options: [["Flat", "Flats"], ["Each", "Single plants"]] },
       { k: "per_flat", label: "Plants in a flat", type: "number" }, { k: "units", label: "Flats to order", type: "number", tip: "Worked out for you. Type a number only to order more or fewer." }] },
     { h: "Cost", f: [{ k: "cost", label: "Our cost per flat", type: "number", step: "0.01" }, { k: "cost_basis", label: "That cost", type: "select", options: [["Tax incl.", "Already includes tax"], ["Pre-tax", "Is before tax"]] },
@@ -578,11 +581,13 @@
     return `<input ${attrs} value="${esc(val)}">`;
   }
   // One line per row; the summary is filled in by recalc()
-  function lines(name, groups, rows, extra) {
+  function lines(name, groups, rows, extra, opt = {}) {
     const head = LIST_HEAD[name];
-    return `<div class="fl-lines" data-table="${name}">
-      ${rows.length ? `<div class="fl-line-head"><span>${head[0]}</span><span class="num">${head[1]}</span><span class="num">${head[2]}</span><span class="num">${head[3]}</span><span></span></div>` : ""}
-      ${rows.map((r, i) => {
+    const idx = rows.map((r, i) => i).filter((i) => !opt.only || opt.only(rows[i]));
+    return `<div class="fl-lines" data-table="${name}"${opt.group ? ` data-group="${opt.group}"` : ""}>
+      ${idx.length ? `<div class="fl-line-head"><span>${head[0]}</span><span class="num">${head[1]}</span><span class="num">${head[2]}</span><span class="num">${head[3]}</span><span></span></div>` : ""}
+      ${idx.map((i) => {
+        const r = rows[i];
         const open = openLine === `${name}:${i}`;
         return `<div class="fl-line${open ? " open" : ""}" data-i="${i}">
           <button type="button" class="fl-sum" data-toggle aria-expanded="${open}">
@@ -590,12 +595,13 @@
             ${[0, 1, 2].map((ci) => `<span class="num" data-l="${head[ci + 1]}" data-calc="${name}:${i}:${ci}"></span>`).join("")}
             <span class="fl-chev" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
           <div class="fl-form${open ? "" : " hidden"}">
-            ${groups.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, r[c.k], true)}${c.tip ? `<div class="small muted">${esc(c.tip)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}
+            ${groups.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, colVal(c, r), true)}${c.tip ? `<div class="small muted">${esc(c.tip)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}
             ${extra ? extra(r, i) : ""}
             <div class="btn-row fl-form-foot"><button type="button" class="danger small" data-del>Remove this line</button><button type="button" class="small" data-toggle>Done</button></div>
           </div></div>`;
       }).join("")}</div>
-      <button type="button" class="secondary small" data-add="${name}" style="margin-top:8px">${ADD_LABEL[name] || "+ Add a line"}</button>`;
+      ${opt.empty && !idx.length ? `<p class="small muted" style="margin:4px 0 0">${esc(opt.empty)}</p>` : ""}
+      <button type="button" class="secondary small" data-add="${name}"${opt.kind ? ` data-kind="${opt.kind}"` : ""} style="margin-top:8px">${opt.add || ADD_LABEL[name] || "+ Add a line"}</button>`;
   }
   // Inside an open plant line: save a plant typed by hand to the plant list
   const plantExtra = (r) => (r.plant && !plantList().some((p) => plantKey(p) === plantKey(r))
@@ -639,7 +645,10 @@
         <button type="button" class="ghost small" id="addSoil">Put the compost bags in materials</button></div>
       <div class="card"><h2 style="margin-top:0">2. Plants</h2>
         <p class="small muted">One line per plant. Tap a line to see or change it. Type how many plants you need and the app works out the flats.</p>
-        ${lines("plants", PLANT_GROUPS, job.plants, plantExtra)}</div>
+        <h3 class="fl-kind-head">Flowers</h3>
+        ${lines("plants", PLANT_GROUPS, job.plants, plantExtra, { group: "flowers", only: C.isFlower, kind: "Flower", add: "+ Add a flower", empty: "No flowers on this job yet." })}
+        <h3 class="fl-kind-head">Herbs and vegetables</h3>
+        ${lines("plants", PLANT_GROUPS, job.plants, plantExtra, { group: "edibles", only: (r) => !C.isFlower(r), kind: "Herb", add: "+ Add an herb or vegetable", empty: "No herbs or vegetables on this job." })}</div>
       <div class="card"><h2 style="margin-top:0">3. Labor</h2>${lines("labor", LABOR_GROUPS, job.labor)}</div>
       <div class="card"><h2 style="margin-top:0">4. Materials</h2>${lines("materials", MAT_GROUPS, job.materials)}</div>
       <div class="card"><div class="btn-row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">5. QuickBooks estimate</h2><button type="button" class="secondary small" id="copyQB">Copy lines</button></div>
@@ -675,7 +684,7 @@
           const m = state.materials.find((x) => x.name.toLowerCase() === el.value.toLowerCase());
           if (m) { row.unit = m.unit || row.unit || "each"; if (row.cost == null) row.cost = m.cost != null ? Number(m.cost) : m.price != null ? Number(m.price) : null; changed(job); return renderKeep(job); }
         }
-        if (t.dataset.table === "plants" && k === "unit") return (changed(job), renderKeep(job));
+        if (t.dataset.table === "plants" && (k === "unit" || k === "kind")) return (changed(job), renderKeep(job));
         changed(job); recalc(job);
       }));
       $$("[data-del]", t).forEach((b) => (b.onclick = () => { list.splice(Number(b.closest("[data-i]").dataset.i), 1); openLine = null; changed(job); renderKeep(job); }));
@@ -683,14 +692,13 @@
     $$("[data-add]").forEach((b) => (b.onclick = () => {
       const name = b.dataset.add;
       const blank = { plants: { unit: "Flat", per_flat: 16, cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale" }, labor: { hours: null }, materials: { qty: 1, category: "Other items", qb_item: "Other" }, locations: { type: "Bed" } }[name];
-      (job[name] = job[name] || []).push({ ...blank });
+      (job[name] = job[name] || []).push({ ...blank, ...(b.dataset.kind ? { kind: b.dataset.kind } : {}) });
       openLine = `${name}:${job[name].length - 1}`;
       if (name === "locations") mapCtl.placing = job[name].length - 1;
       changed(job); renderKeep(job);
       if (name === "locations" && mapCtl.map) { $("#mapSlot").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-      const rows = $$(`[data-table="${name}"] [data-i]`);
-      const last = rows[rows.length - 1];
-      if (last) { const i = $("input", last); if (i) i.focus(); }
+      const opened = $(`[data-table="${name}"] .fl-line.open input`);
+      if (opened) opened.focus();
     }));
     $("#addSoil").onclick = () => {
       const sl = C.soil(job, s);
@@ -703,7 +711,8 @@
     };
     $$('[data-table="plants"] [data-k="plant"]').forEach((inp) => {
       inp.parentElement.classList.add("fl-pick");
-      plantPicker(inp, (p) => {
+      const edible = inp.closest('[data-group="edibles"]') != null;
+      plantPicker(inp, edible ? (p) => !C.isFlower(p) : C.isFlower, (p) => {
         if (!p) return;
         const row = job.plants[Number(inp.closest("[data-i]").dataset.i)];
         PLANT_KEYS.forEach((k) => (row[k] = p[k] === "" ? (k === "cost" || k === "per_flat" ? null : "") : p[k]));
@@ -991,24 +1000,25 @@
   // Plant list page
   // =====================================================================
   const LIB_GROUPS = [
-    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" },
+    { h: "The plant", f: [{ k: "plant", label: "Plant", wide: true }, { k: "variety", label: "Variety" }, { k: "color", label: "Color" }, { k: "size", label: "Pot size", ph: "4\", 1 gal" }, KIND_COL,
       { k: "season", label: "Season", type: "select", options: [["", "Any season"], ["Spring", "Spring"], ["Fall", "Fall"]] }] },
     { h: "How it comes", f: [{ k: "unit", label: "Comes as", type: "select", options: [["Flat", "Flats"], ["Each", "Single plants"]] }, { k: "per_flat", label: "Plants in a flat", type: "number" }] },
     { h: "Cost", f: [{ k: "cost", label: "Our cost per flat", type: "number", step: "0.01" }, { k: "cost_basis", label: "That cost", type: "select", options: [["Tax incl.", "Already includes tax"], ["Pre-tax", "Is before tax"]] },
       { k: "qb_item", label: "Bought", type: "select", options: [["Flowers - Wholesale", "Wholesale"], ["Flowers - Retail", "Retail"]] }] },
   ];
-  let plFilter = { q: "", season: "" }, plOpen = null;
+  let plFilter = { q: "", season: "", kind: "" }, plOpen = null;
   function renderPlantList() {
     const all = plantList();
     const words = plFilter.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = all.map((p, i) => ({ p, i })).filter(({ p }) => (!plFilter.season || p.season === plFilter.season || !p.season) && words.every((w) => [p.plant, p.variety, p.color, p.size].join(" ").toLowerCase().includes(w)));
+    const shown = all.map((p, i) => ({ p, i })).filter(({ p }) => (!plFilter.kind || (plFilter.kind === "Flower" ? C.isFlower(p) : !C.isFlower(p))) && (!plFilter.season || p.season === plFilter.season || !p.season) && words.every((w) => [p.plant, p.variety, p.color, p.size].join(" ").toLowerCase().includes(w)));
     const chip = (v, l) => `<button type="button" class="fl-chip${plFilter.season === v ? " on" : ""}" data-season="${v}">${l}</button>`;
+    const kchip = (v, l) => `<button type="button" class="fl-chip${plFilter.kind === v ? " on" : ""}" data-kind="${v}">${l}</button>`;
     $("#view").innerHTML = `
-      <div class="page-head"><div><p class="eyebrow"><a href="#">← ${esc(state.season || "Flower planner")}</a></p><h1>Plant list</h1></div>
+      <div class="page-head"><div><p class="eyebrow"><a href="#">← ${esc(state.season || "Flower and garden planner")}</a></p><h1>Plant list</h1></div>
         <div class="btn-row"><span class="small muted" id="plSave"></span><button type="button" id="plAdd">+ Add a plant</button></div></div>
       <div class="card">
         <p class="small muted" style="margin-top:0">Every plant we use, to pick from on a job: start typing in a plant line's Plant box. It started with the Fall 2026 sheet. Add spring flowers here, and keep prices current.</p>
-        <div class="fl-pl-tools"><input id="plSearch" type="search" placeholder="Search plants, colors, sizes" value="${esc(plFilter.q)}"><div class="fl-chips">${chip("", "All")}${chip("Spring", "Spring")}${chip("Fall", "Fall")}</div></div>
+        <div class="fl-pl-tools"><input id="plSearch" type="search" placeholder="Search plants, colors, sizes" value="${esc(plFilter.q)}"><div class="fl-chips">${kchip("", "All plants")}${kchip("Flower", "Flowers")}${kchip("Edible", "Herbs and vegetables")}</div><div class="fl-chips">${chip("", "Any season")}${chip("Spring", "Spring")}${chip("Fall", "Fall")}</div></div>
         <p class="small muted">${shown.length} of ${all.length} plants</p>
         <div class="fl-lines" data-table="library">
           <div class="fl-line-head"><span>Plant</span><span class="num">Comes as</span><span class="num">Cost</span><span class="num">Season</span><span></span></div>
@@ -1016,11 +1026,11 @@
             const open = plOpen === p.id;
             return `<div class="fl-line${open ? " open" : ""}" data-i="${i}">
               <button type="button" class="fl-sum" data-toggle aria-expanded="${open}">
-                <span class="fl-what"><strong>${esc(plantName(p)) || `<span class="muted">New plant</span>`}</strong><span class="small muted">${esc([p.color, p.size].filter(Boolean).join(" · "))}</span></span>
+                <span class="fl-what"><strong>${esc(plantName(p)) || `<span class="muted">New plant</span>`}</strong><span class="small muted">${esc([C.kindOf(p), p.color, p.size].filter(Boolean).join(" · "))}</span></span>
                 <span class="num" data-l="Comes as">${esc(comesAs(p))}</span><span class="num" data-l="Cost">${p.cost !== "" && p.cost != null ? money(Number(p.cost)) : `<span class="badge pending">No cost</span>`}</span><span class="num" data-l="Season">${esc(p.season || "Any")}</span>
                 <span class="fl-chev" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
               <div class="fl-form${open ? "" : " hidden"}">
-                ${LIB_GROUPS.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, p[c.k], true)}</div>`).join("")}</div></div>`).join("")}
+                ${LIB_GROUPS.map((g) => `<div class="fl-group"><h3>${esc(g.h)}</h3><div class="fl-fields">${g.f.map((c) => `<div class="field${c.wide ? " wide" : ""}" data-f="${c.k}"><label>${esc(c.label)}</label>${cell(c, colVal(c, p), true)}</div>`).join("")}</div></div>`).join("")}
                 <div class="btn-row fl-form-foot"><button type="button" class="danger small" data-del>Remove from the list</button><button type="button" class="small" data-toggle>Done</button></div>
               </div></div>`;
           }).join("") || `<p class="muted" style="padding:12px">No plants match.</p>`}
@@ -1029,8 +1039,9 @@
     const keep = () => { const y = window.scrollY; renderPlantList(); window.scrollTo(0, y); };
     $("#plSearch").oninput = (e) => { plFilter.q = e.target.value; const pos = e.target.selectionStart; renderPlantList(); const n = $("#plSearch"); n.focus(); n.setSelectionRange(pos, pos); };
     $$("[data-season]").forEach((b) => (b.onclick = () => { plFilter.season = b.dataset.season; renderPlantList(); }));
+    $$(".fl-chip[data-kind]").forEach((b) => (b.onclick = () => { plFilter.kind = b.dataset.kind; renderPlantList(); }));
     $("#plAdd").onclick = () => {
-      const x = { id: uid(), plant: "", variety: "", color: "", size: "", unit: "Flat", per_flat: 16, cost: "", cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale", season: plFilter.season || "Spring" };
+      const x = { id: uid(), plant: "", variety: "", color: "", size: "", unit: "Flat", per_flat: 16, cost: "", cost_basis: "Tax incl.", qb_item: "Flowers - Wholesale", season: plFilter.season || "Spring", kind: plFilter.kind === "Edible" ? "Herb" : "Flower" };
       all.unshift(x); plOpen = x.id; plFilter.q = ""; renderPlantList();
       const n = $(`[data-table="library"] .fl-line.open [data-k="plant"]`); if (n) n.focus();
     };
@@ -1064,9 +1075,10 @@
     $("#view").innerHTML = `
       <div class="page-head"><div><p class="eyebrow"><a href="#">← ${esc(state.season)}</a></p><h1>Order list</h1></div>
         <div class="btn-row"><button type="button" class="secondary" id="dlOrder">Download Excel</button></div></div>
-      <div class="card"><h2 style="margin-top:0">Plants · ${T.plants.reduce((a, p) => a + (p.per > 1 ? p.units : 0), 0)} flats</h2>
+      ${[["Flowers", T.plants.filter((p) => p.kind === "Flower")], ["Herbs and vegetables", T.plants.filter((p) => p.kind !== "Flower")]].filter(([, rows]) => rows.length).map(([title, rows]) => `
+      <div class="card"><h2 style="margin-top:0">${title} · ${rows.reduce((a, p) => a + (p.per > 1 ? p.units : 0), 0)} flats</h2>
         <div class="table-wrap"><table class="fl-order"><thead><tr><th>Plant</th><th>Variety</th><th>Color</th><th>Unit</th>${T.clients.map((c) => `<th class="num">${short(c)}</th>`).join("")}<th class="num">Total</th><th class="num">Plants</th><th class="num">Est. cost</th></tr></thead>
-        <tbody>${T.plants.map((p) => `<tr><td>${esc(p.plant)}</td><td>${esc(p.variety)}</td><td>${esc(p.color)}</td><td class="small">${esc(p.unit)}</td>${T.clients.map((c) => `<td class="num">${p.by[c] || ""}</td>`).join("")}<td class="num"><strong>${p.units}</strong></td><td class="num">${p.plants}</td><td class="num">${money(p.cost)}</td></tr>`).join("")}</tbody></table></div></div>
+        <tbody>${rows.map((p) => `<tr><td>${esc(p.plant)}</td><td>${esc(p.variety)}</td><td>${esc(p.color)}</td><td class="small">${esc(p.unit)}</td>${T.clients.map((c) => `<td class="num">${p.by[c] || ""}</td>`).join("")}<td class="num"><strong>${p.units}</strong></td><td class="num">${p.plants}</td><td class="num">${money(p.cost)}</td></tr>`).join("")}</tbody></table></div></div>`).join("")}
       <div class="card"><h2 style="margin-top:0">Materials</h2>
         <div class="table-wrap"><table class="fl-order"><thead><tr><th>Item</th><th>Unit</th>${T.clients.map((c) => `<th class="num">${short(c)}</th>`).join("")}<th class="num">Total</th><th class="num">Est. cost</th></tr></thead>
         <tbody>${T.materials.map((m) => `<tr><td>${esc(m.item)}</td><td>${esc(m.unit)}</td>${T.clients.map((c) => `<td class="num">${m.by[c] || ""}</td>`).join("")}<td class="num"><strong>${Math.round(m.qty * 100) / 100}</strong></td><td class="num">${money(m.cost)}</td></tr>`).join("")}</tbody></table></div></div>`;
@@ -1127,14 +1139,14 @@
     const tot = jobs.map((j) => ({ j, t: C.jobTotals(j, state.settings) }));
     const sum = (f) => tot.reduce((a, x) => a + (f(x) || 0), 0);
     if (!onlyJobs) {
-      sheet("Summary", `${season} flowers`, `${jobs.length} clients`, [{ h: "Client", w: 26 }, { h: "Install date", w: 13, date: true }, { h: "Status", w: 14 }, { h: "QuickBooks est. #", w: 14 }, { h: "Flats", w: 8, n: true },
+      sheet("Summary", `${season} flowers and garden`, `${jobs.length} clients`, [{ h: "Client", w: 26 }, { h: "Install date", w: 13, date: true }, { h: "Status", w: 14 }, { h: "QuickBooks est. #", w: 14 }, { h: "Flats", w: 8, n: true },
         { h: "Plants", w: 9, n: true }, { h: "Labor hours", w: 10, n: true }, { h: "Our cost", w: 13, money: true }, { h: "Client price", w: 13, money: true }, { h: "Profit", w: 13, money: true }, { h: "Actual cost", w: 13, money: true }],
         tot.map(({ j, t }) => [j.client_name, d(j.install_date), j.status, j.qb_estimate, t.flats, t.plantCount, t.hours, t.cost, t.price, t.profit, t.actualCost]),
         ["Total", null, "", "", sum((x) => x.t.flats), sum((x) => x.t.plantCount), sum((x) => x.t.hours), sum((x) => x.t.cost), sum((x) => x.t.price), sum((x) => x.t.profit), null]);
       const T = C.seasonTally(jobs, state.settings);
-      sheet("Order list", "Plant order list", season, [{ h: "Plant", w: 24, wrap: true }, { h: "Variety", w: 20, wrap: true }, { h: "Color", w: 14 }, { h: "Unit", w: 16 },
+      sheet("Order list", "Plant order list", season, [{ h: "Kind", w: 11 }, { h: "Plant", w: 24, wrap: true }, { h: "Variety", w: 20, wrap: true }, { h: "Color", w: 14 }, { h: "Unit", w: 16 },
         ...T.clients.map((c) => ({ h: c, w: 10, n: true })), { h: "Total", w: 9, n: true }, { h: "Plants", w: 9, n: true }, { h: "Est. cost", w: 12, money: true }],
-        T.plants.map((p) => [p.plant, p.variety, p.color, p.unit, ...T.clients.map((c) => p.by[c] || null), p.units, p.plants, p.cost]));
+        T.plants.map((p) => [p.kind, p.plant, p.variety, p.color, p.unit, ...T.clients.map((c) => p.by[c] || null), p.units, p.plants, p.cost]));
       sheet("Materials", "Materials order list", season, [{ h: "Item", w: 30, wrap: true }, { h: "Unit", w: 10 }, ...T.clients.map((c) => ({ h: c, w: 10, n: true })), { h: "Total", w: 9, n: true }, { h: "Est. cost", w: 12, money: true }],
         T.materials.map((m) => [m.item, m.unit, ...T.clients.map((c) => m.by[c] || null), Math.round(m.qty * 100) / 100, m.cost]));
     }
@@ -1142,7 +1154,7 @@
       const sub = `${season}${j.install_date ? " · install " + nice(j.install_date) : ""}${j.address ? " · " + j.address : ""}`;
       const ws = sheet(j.client_name || "Client", `${j.client_name} estimate`, sub, [{ h: "Section", w: 12 }, { h: "Item", w: 28, wrap: true }, { h: "Detail", w: 26, wrap: true }, { h: "Qty", w: 9, n: true }, { h: "Unit", w: 14 },
         { h: "Our cost", w: 12, money: true }, { h: "Client price", w: 12, money: true }, { h: "Ordered", w: 9, n: true }, { h: "Used", w: 9, n: true }],
-        [...t.plants.map((x) => ["Plants", [x.p.plant, x.p.variety].filter(Boolean).join(" "), [x.p.color, x.p.size, x.p.where].filter(Boolean).join(" · "), x.c.units, x.p.unit === "Each" ? "each" : `flat of ${x.p.per_flat}`, x.c.cost, x.c.price, x.p.ordered, x.p.used]),
+        [...t.plants.map((x) => [C.isFlower(x.p) ? "Flowers" : "Herbs & veg", [x.p.plant, x.p.variety].filter(Boolean).join(" "), [x.p.color, x.p.size, x.p.where].filter(Boolean).join(" · "), x.c.units, x.p.unit === "Each" ? "each" : `flat of ${x.p.per_flat}`, x.c.cost, x.c.price, x.p.ordered, x.p.used]),
           ...t.labor.map((x) => ["Labor", x.l.person, x.l.task, x.c.hours, "hours", x.c.cost, x.c.price, x.l.actual_hours, null]),
           ...t.materials.map((x) => ["Materials", x.m.item, x.m.notes || "", x.m.qty, x.m.unit, x.c.cost, x.c.price, x.m.ordered, x.m.used]),
           [], ["QuickBooks", "Product / service", "Description", "Qty", "Rate", "Our cost", "Amount"],
