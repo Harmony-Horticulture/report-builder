@@ -495,7 +495,7 @@
   const LOC_GROUPS = [
     { h: "Bed or pot", f: [{ k: "name", label: "Name", ph: "Pool palms, front door pots", wide: true }, { k: "type", label: "Type", type: "select", options: ["Bed", "Pot", "Planter"] },
       { k: "exposure", label: "Sun", type: "select", options: SUN.map((x) => [x, x || "Not set"]) }] },
-    { h: "Size (for soil)", f: [{ k: "sqft", label: "Bed sq ft", type: "number" }, { k: "pots", label: "Number of pots", type: "number" }, { k: "notes", label: "Notes", ph: "Drip on, gate code, under the palms", wide: true }] },
+    { h: "Size (for soil)", f: [{ k: "sqft", label: "Bed sq ft", type: "number" }, { k: "pots", label: "Number of", type: "number" }, { k: "notes", label: "Notes", ph: "Drip on, gate code, under the palms", wide: true }] },
   ];
   const LIST_HEAD = { plants: ["Plant", "How many", "Our cost", "Client price"], labor: ["Labor", "Hours", "Our cost", "Client price"], materials: ["Material", "Qty", "Our cost", "Client price"], locations: ["Bed or pot", "Sun", "Size", "Photos"] };
   const ADD_LABEL = { locations: "+ Add a bed or pot" };
@@ -688,7 +688,11 @@
     (job.locations || []).forEach((l, i) => {
       setSum("locations", i, `${i + 1}. ${l.name || "New bed or pot"}`, [l.type, l.notes].filter(Boolean).join(" · "), l.lat == null ? "No pin" : "");
       setCalc("locations", i, 0, esc(l.exposure || ""));
-      setCalc("locations", i, 1, [l.sqft ? `${l.sqft} sq ft` : "", l.pots ? `${l.pots} ${l.pots === 1 ? "pot" : "pots"}` : ""].filter(Boolean).join(", "));
+      const word = String(l.type || "Bed").toLowerCase();
+      setCalc("locations", i, 1, [l.sqft ? `${l.sqft} sq ft` : "", l.pots ? `${l.pots} ${word}${l.pots === 1 ? "" : "s"}` : ""].filter(Boolean).join(", "));
+      // "Number of beds / pots / planters" follows the type
+      const lab = $(`[data-table="locations"] [data-i="${i}"] [data-f="pots"] label`);
+      if (lab) lab.textContent = `Number of ${word}s`;
       setCalc("locations", i, 2, (l.photos || []).length ? String(l.photos.length) : "");
     });
     t.labor.forEach((x, i) => {

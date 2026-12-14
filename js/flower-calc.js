@@ -6,7 +6,7 @@
 //  - flats needed = plants ÷ plants per flat, rounded up (or a typed override)
 //  - markup by category, Multiply (cost × (1 + markup)) or
 //    Divide (cost ÷ (1 − markup))
-//  - soil: pots × cu ft per pot + bed sq ft × depth, in bags
+//  - soil: pots and planters × cu ft per pot + bed sq ft × depth, in bags
 // Works in the browser (window.FlowerCalc) and in Node (for tests).
 // =====================================================================
 (function (root) {
@@ -78,7 +78,9 @@
     return { cost, price, actualCost: o != null ? r2(o * (num(m.cost) || 0)) : null, leftover: o != null && u != null ? o - u : null };
   }
   function soil(job, S) {
-    const cf = (job.locations || []).reduce((t, l) => t + (num(l.pots) || 0) * S.soil_per_pot + (num(l.sqft) || 0) * (S.soil_depth_in / 12), 0);
+    // Beds go by square feet; the count adds soil only for pots and planters
+    const potSoil = (l) => (l.type === "Bed" ? 0 : (num(l.pots) || 0) * S.soil_per_pot);
+    const cf = (job.locations || []).reduce((t, l) => t + potSoil(l) + (num(l.sqft) || 0) * (S.soil_depth_in / 12), 0);
     return { cf: r2(cf), bags: cf ? Math.ceil(cf / S.bag_cf) : 0 };
   }
 
