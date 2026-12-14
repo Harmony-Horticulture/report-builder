@@ -774,7 +774,7 @@
       <p>The map uses Esri's satellite imagery and address search. It needs a free key, set up once:</p>
       <ol class="small">
         <li>Go to <a href="https://location.arcgis.com" target="_blank" rel="noopener">location.arcgis.com</a> and sign up for a free ArcGIS Location Platform account.</li>
-        <li>Open the developer dashboard and create a new <strong>API key</strong>. Give it access to <strong>static basemap tiles</strong> and <strong>geocoding</strong>. Limit it to the website <strong>harmony-horticulture.github.io</strong> and set it to expire in a year.</li>
+        <li>Open the developer dashboard and create a new <strong>API key</strong>. Give it the <strong>Basemaps</strong> and <strong>Geocoding</strong> privileges. Limit it to the website <strong>harmony-horticulture.github.io</strong> and set it to expire in a year.</li>
         <li>Copy the key and paste it here.</li>
       </ol>
       <p class="small muted">The free plan covers far more map views and address look-ups than we use each month.</p>
@@ -811,7 +811,9 @@
         <div class="fl-map-hint" hidden></div><div class="fl-map"></div>`;
       const map = L.map($(".fl-map", mapCtl.el), { maxZoom: 21, zoomControl: true, tap: true });
       const url = key
-        ? `https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/static/tile/{z}/{y}/{x}?token=${encodeURIComponent(key)}`
+        // World Imagery through the keyed basemap tile service (the static
+        // basemap tiles service has no plain satellite style)
+        ? `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${encodeURIComponent(key)}`
         : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
       L.tileLayer(url, { maxNativeZoom: 19, maxZoom: 21, attribution: 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | Esri, Maxar, Earthstar Geographics' })
         .on("tileerror", () => { if (++mapCtl.tileErrors === 8 && key) mapHint("The aerial photos aren't loading. The map key may be wrong or expired: check it with Map setup."); })
