@@ -1556,6 +1556,9 @@
     const urls = {};
     for (const ph of R.allPhotos(r)) urls[ph.id] = await S.photoUrl(ph);
     const sends = await S.listSends(r.id);
+    // Assigned people this report hasn't been sent to (by email; a mobile counts as reached)
+    const sentTo = new Set(sends.map((x) => String(x.sent_to || "").split(/\s/)[0].toLowerCase()));
+    const unsentNow = notGettingIt(r, recipientsOf(r).filter((x) => validPhone(x.phone) || emailList(x.email).some((e) => sentTo.has(e.toLowerCase()))));
     const views = r.status === "sent" || r.share_token ? await S.listViews(r.id) : [];
     const partName = (p) => (p === "portal" ? "the client portal" : p ? ((recipientsOf(r).find((x) => x.id === p) || {}).name || "a team copy") + "'s copy" : "the whole report");
     const polished = r.content._polish && Object.keys(r.content._polish).length;
@@ -1594,6 +1597,7 @@
         ${views.length ? `<p class="small" style="font-weight:600;margin:10px 0 4px">Opened</p>${views.map((v) => `<div class="small" style="padding:5px 0;border-top:1px solid var(--line)">${v.ok ? "Opened" : "<span style=\"color:#A3123A\">Wrong access code</span>"} · ${esc(partName(v.part))} · ${esc(new Date(v.opened_at).toLocaleString())}</div>`).join("")}` : `<p class="small muted">Not opened yet.</p>`}
       </div>` : ""}
       ${approvalCard(r)}
+      ${sent && unsentNow.length ? `<div class="notice not-sent" style="margin-top:20px"><b>Not sent to:</b> ${esc(unsentNow.map((x) => `${x.name} (${x.n} item${x.n === 1 ? "" : "s"})`).join(", "))}. ${unsentNow.length === 1 ? "They have items assigned on this report but haven't" : "Each has items assigned on this report but hasn't"} been sent it. Tap <b>Send again</b> to add an email or mobile and send them only their items.</div>` : ""}
       ${sends.length ? `<div class="card" style="margin-top:20px"><h2>Send history</h2>${sends.map((s) => `<div class="small" style="padding:6px 0;border-top:1px solid var(--line)">Version ${s.version} sent to <b>${esc(s.sent_to)}</b> on ${esc(new Date(s.sent_at).toLocaleString())}${s.sent_by_name ? ` by ${esc(s.sent_by_name)}` : ""}</div>`).join("")}</div>` : ""}`;
 
     $("#editBtn").onclick = async () => {
@@ -1728,8 +1732,11 @@
   const smsHref = (phone, body) => `sms:${phoneDigits(phone)}?&body=${encodeURIComponent(body)}`;
   function sentScreen(r, done, message) {
     const emailed = done.filter((d) => d.email);
+    // Who has items on this report but got nothing (no email or mobile, or not ticked)
+    const left = notGettingIt(r, done.map((d) => ({ name: d.name, email: d.email, phone: d.phone })));
     const { m: m2, close: c2 } = modal(`<h2>Report ready</h2>
       ${emailed.length ? `<p>${S.mode === "demo" ? "In demo mode nothing is emailed." : `Emailed to ${esc(emailed.map((d) => d.name || d.email).join(", "))}.`}</p>` : ""}
+      ${left.length ? `<div class="notice not-sent"><b>Not sent to:</b> ${esc(left.map((x) => `${x.name} (${x.n} item${x.n === 1 ? "" : "s"})`).join(", "))}. ${left.length === 1 ? "They have" : "Each has"} items assigned on this report but no email or mobile was used. Tap <b>Send again</b> on the report to add them.</div>` : ""}
       ${r.content._access_code ? `<div class="notice code-notice">🔒 Access code: <b class="code-num">${esc(r.content._access_code)}</b><br><span class="small">Send it to each person once, separately from the link: tap <b>Email code</b> or <b>Text code</b> below, or call them. Their phone remembers it after the first time.</span></div>` : ""}
       ${done.some((d) => d.phone) ? `<p><b>To text it:</b> tap <b>Text</b> next to each person. Messages opens with their link typed in; tap send there.</p>` : ""}
       <ul class="sent-list">${done.map((d, i) => `<li><b>${esc(d.name || d.email || d.phone)}</b>${d.extra ? "" : " (client)"}: ${esc(d.what)}${d.email ? ` · emailed` : ""}
@@ -1782,12 +1789,47 @@
     }));
     $("[data-ok]", m2).onclick = () => { c2(); renderReview(r.id); };
   }
-  function openSend(r) {
+  // People with items assigned to them on this report who won't get it:
+  // nobody under Who gets this report covers their name with an email or
+  // mobile. The consultant who wrote it is left out (they're copied on
+  // every email). Assigning an item never sends it on its own.
+  function notGettingIt(r, list) {
+    const reach = (list || recipientsOf(r)).filter((x) => String(x.name || "").trim() && (validEmails(x.email) || validPhone(x.phone)));
+    const author = String((r.consultant || {}).name || "").trim();
+    const seen = new Set(), out = [];
+    for (const s of r.sections) if (R.ASSIGNABLE.includes(s.kind)) for (const it of (r.content[s.key].items || [])) {
+      for (const a of R.assignees(it.assigned)) {
+        const k = a.trim().toLowerCase();
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        if (author && R.assignedTo({ assigned: a }, author)) continue;
+        if (reach.some((x) => R.assignedTo({ assigned: a }, x.name))) continue;
+        const n = R.itemsFor(r, a).length;
+        if (n) out.push({ name: a.trim(), n });
+      }
+    }
+    return out;
+  }
+  function openSend(r, keep = {}) {
     const recs = recipientsOf(r).filter((x) => String(x.name || x.email || x.phone || "").trim());
     const count = (x) => (x.gets === "mine" ? R.itemsFor(r, x.name).length : null);
     const how = (x) => [x.email ? esc(emailsText(x.email)) : "", x.phone ? `text ${esc(x.phone)}` : ""].filter(Boolean).join(" · ");
+    const missing = notGettingIt(r);
+    // Also anyone on Who gets this report with no email or mobile yet
+    for (const x of recs) if (String(x.name || "").trim() && !validEmails(x.email) && !validPhone(x.phone) && !missing.some((y) => R.assignedTo({ assigned: y.name }, x.name))) missing.push({ name: x.name.trim(), n: count(x), whole: x.gets !== "mine" });
     const { m, close } = modal(`
       <h2>Send report</h2>
+      ${missing.length ? `<aside class="send-miss">
+        <p class="send-h">Not getting this report</p>
+        <p class="hint" style="margin:-2px 0 10px">These people are on this report but nothing will be sent to them. Add an email or mobile number and tap Add: they're ticked below, and they're saved so this client's next reports go to them too. People with items assigned get only their items.</p>
+        ${missing.map((x, i) => {
+          const p = personByName(x.name);
+          return `<div class="miss-row" data-miss="${i}"><div class="miss-who"><b>${esc(x.name)}</b> · ${x.whole ? "the whole report" : `${x.n} item${x.n === 1 ? "" : "s"}`} · <span class="muted">no email or mobile</span></div>
+            <input type="text" inputmode="email" data-missto value="${esc((p && p.email) || "")}" placeholder="Email or mobile" autocomplete="off" aria-label="Email or mobile for ${esc(x.name)}">
+            <button type="button" class="small" data-missadd>Add</button></div>`;
+        }).join("")}
+        <div class="error-text" id="sMissErr"></div>
+      </aside>` : ""}
       <div class="send-sec">
         <label class="check send-who send-main"><input type="checkbox" id="sClientOn" ${r.contact_email || r.content._contact_phone || !recs.length ? "checked" : ""}> <span><b>Client</b> · the whole report${R.isEntry(r) ? ` ${esc(aAn(r.type_name))}` : ""}</span></label>
         <div class="field"><label for="sTo">Email</label><input id="sTo" type="email" multiple value="${esc(r.contact_email)}" placeholder="owner@example.com"><div class="hint">For more than one person, separate the emails with commas.</div></div>
@@ -1803,7 +1845,7 @@
           const ok = (validEmails(x.email) || validPhone(x.phone)) && n !== 0;
           return `<label class="check send-who"><input type="checkbox" data-rec="${esc(x.id)}" ${ok ? "checked" : "disabled"}>
             <span><b>${esc(x.name || x.email || x.phone)}</b> · ${n == null ? "the whole report" : `only their items (${n})`}${R.isEntry(r) && !ownLayout(r, x) && layoutType(r, x.layout) ? ` ${esc(aAn(layoutType(r, x.layout).name))}` : ""}<br>
-            <span class="small muted">${how(x) || "No email or mobile yet: add one under Who gets this report"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
+            <span class="small muted">${how(x) || "No email or mobile yet: add one at the top of this window"}${n === 0 ? " · nothing is assigned to them" : ""}</span></span></label>`;
         }).join("") : `<p class="hint">No one else is on this report. To add a property manager, team member or the landscaper for every send, use <b>Who gets this report</b> when editing.</p>`}
       </div>
       <div class="send-sec">
@@ -1836,6 +1878,27 @@
     msg.oninput = upd; $("#sName", m).oninput = upd; upd();
     $("[data-mic]", m).onclick = (e) => toggleDictation(e.currentTarget);
     $("[data-cancel]", m).onclick = close;
+    // Put back what was typed when the window reopens after adding someone
+    if (keep.message) { msg.value = keep.message; upd(); }
+    if (keep.more) $("#sMore", m).value = keep.more;
+    if (keep.clientOn === false) $("#sClientOn", m).checked = false;
+    $$("[data-missadd]", m).forEach((b) => (b.onclick = async () => {
+      const row = b.closest("[data-miss]");
+      const who = missing[+row.dataset.miss];
+      const v = $("[data-missto]", row).value.trim();
+      const isEmail = validEmails(v), isPhone = !isEmail && validPhone(v);
+      if (!isEmail && !isPhone) { $("#sMissErr", m).textContent = `Enter an email or a mobile number for ${who.name}.`; return; }
+      // Fill in someone already on the list without contact details, or add them
+      const all = recipientsOf(r);
+      let rec = all.find((x) => String(x.name || "").trim() && R.assignedTo({ assigned: who.name }, x.name));
+      if (!rec) { const p = personByName(who.name); rec = { id: recId(), name: p ? p.full_name : who.name, email: "", gets: "mine" }; all.push(rec); }
+      if (isEmail) rec.email = emailsText(v); else rec.phone = v;
+      b.disabled = true;
+      try { await S.saveReport(r); } catch (e) { b.disabled = false; $("#sMissErr", m).textContent = S.friendlyError(e); return; }
+      const state = { message: msg.value, more: $("#sMore", m).value, clientOn: $("#sClientOn", m).checked };
+      close(); openSend(r, state);
+    }));
+    let warned = false;
     $("[data-send]", m).onclick = async (ev) => {
       const clientOn = $("#sClientOn", m).checked;
       const to = emailsText($("#sTo", m).value);
@@ -1848,6 +1911,14 @@
       const moreAs = $("#sMoreAs", m) ? $("#sMoreAs", m).value : "";
       if (more && !validEmails(more)) { $("#sErr", m).textContent = emailList(more).length > 1 ? "One of the emails under Anyone else doesn't look right. Put commas between them." : "The email under Anyone else doesn't look right."; return; }
       if (!clientOn && !extras.length && !more) { $("#sErr", m).textContent = "Tick at least one person to send to, or add an email under Anyone else."; return; }
+      // Someone with assigned items isn't getting it: check before sending
+      // (the second tap on Send Report sends anyway)
+      const left = notGettingIt(r, extras);
+      if (left.length && !warned) {
+        warned = true;
+        $("#sErr", m).textContent = `${left.map((x) => `${x.name} (${x.n} item${x.n === 1 ? "" : "s"})`).join(", ")} ${left.length === 1 ? "has" : "have"} items assigned but won't get this report. Add them at the top or tick them under Also send to, or tap Send Report again to send without them.`;
+        return;
+      }
       const btn = ev.currentTarget;
       btn.disabled = true; btn.textContent = "Sending…";
       const message = msg.value.trim();
