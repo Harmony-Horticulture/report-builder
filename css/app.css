@@ -427,3 +427,9 @@ a.home-link { display: block; line-height: 0; }
 
 /* Branded suggestion list for any typed field with a list (js/picker.js) */
 .results.hh-suggest { position: fixed; top: auto; right: auto; margin-top: 0; z-index: 1000; max-height: 280px; overflow-y: auto; }
+/* Send report window: people with assigned items who aren't getting it */
+.send-miss { background: #FDEEF5; border-left: 4px solid var(--pink); border-radius: 8px; padding: 12px 14px 6px; margin: 4px 0 12px; }
+.miss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
+.miss-row .miss-who { flex: 1 1 100%; }
+.miss-row input { flex: 1 1 200px; min-width: 0; }
+.not-sent { background: #FDEEF5; }
