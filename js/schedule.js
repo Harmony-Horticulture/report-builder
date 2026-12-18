@@ -84,6 +84,23 @@
     return { visits, hours, amount: hours * Number(sv.rate || 0) };
   }
 
-  window.HHSchedule = { CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
+  // Which budget category a Time Tracker service, receipt vendor or
+  // QuickBooks product belongs in (best guess from its name; editable
+  // where it matters)
+  const RULES = [
+    [/tree|arbor|prun|palm/i, "Tree care"],
+    [/pest|treat|insect|mite|fung|weed|nutsedge|pre-?emergent|plant health|american tree|adaptive/i, "Plant health and pest"],
+    [/fertil|nutri|ez-?flo|feed|mitogro|worm|humic|root ?works|helena|soil/i, "Nutrition"],
+    [/water|irrigat|sprinkler|drip|controller|ewing|controlled rain|one fix|hunter|valve/i, "Water and irrigation"],
+    [/flower|annual|rose|floral|pot|armstrong|berridge|sakaida|whitfill|nursery|herb|vegetable|veggie|garden/i, "Flowers"],
+    [/holiday|christmas|light|decor|centerpiece|event/i, "Seasonal decor and events"],
+    [/install|enhance|repair|redo|project|planting|cactus|agave/i, "Enhancements and repairs"],
+    [/landscap|mitschele|luis|crew|mow/i, "Landscape services"],
+    [/technician|labor|vine/i, "Horticultural services"],
+    [/consult|inspect|site visit|report|education|travel|admin - client|oversight|punch/i, "Consulting"],
+  ];
+  const categoryFor = (text) => { for (const [re, cat] of RULES) if (re.test(String(text || ""))) return cat; return "Maintenance"; };
+
+  window.HHSchedule = { categoryFor, CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
     label: (k) => (BY[k] || BY.monthly).label };
 })();

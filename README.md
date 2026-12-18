@@ -91,7 +91,9 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 - **Clients** (`programs.html#clients`): every client with services, who does them, what they come to this month at our rates and the next due date.
 - **One client** (`programs.html#client=ID`): each service as a card, and the year month by month at our rates. This feeds the Annual Program Review.
 
-**Setting it up:** run `supabase/18_service_schedule.sql` once in Supabase > SQL Editor. It also adds the starting list from the Ongoing Services by Month sheet (Bert, Binkowski, Musil and Stickles); Kristen's oversight rows come in with nobody assigned. Try it without signing in: `programs.html?demo`.
+- **Annual reviews** (`programs.html#reviews`): the March-to-February Annual Program Review for each client. Last year by budget category (budget from the client's services, actual from QuickBooks when you load a Sales by Customer Detail export, otherwise from logged time at our rates plus materials and billable receipts), other vendors the client paid, next year's budget with a reason for each change, and check-in notes. Save it, mark it ready or sent, and **Download Word** for a branded Annual Program Overview to send by March 1.
+
+**Setting it up:** run `supabase/18_service_schedule.sql` and then `supabase/19_annual_reviews.sql` once in Supabase > SQL Editor. It also adds the starting list from the Ongoing Services by Month sheet (Bert, Binkowski, Musil and Stickles); Kristen's oversight rows come in with nobody assigned. Try it without signing in: `programs.html?demo`.
 
 ## Leads
 

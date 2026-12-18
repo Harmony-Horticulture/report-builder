@@ -42,6 +42,7 @@
   function friendly(e) {
     const msg = (e && (e.message || String(e))) || "Something went wrong.";
     if (/client_services/.test(msg) && /does not exist|Could not find/.test(msg)) return "Client programs aren't set up in Supabase yet. Run supabase/18_service_schedule.sql.";
+    if (/client_reviews/.test(msg) && /does not exist|Could not find/.test(msg)) return "Annual reviews aren't set up in Supabase yet. Run supabase/19_annual_reviews.sql.";
     if (/row-level security|permission denied/i.test(msg)) return "You don't have permission to do that.";
     if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your connection and try again.";
     return msg;
@@ -67,13 +68,28 @@
       async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
       async signOut() { await sb.auth.signOut(); },
       async load() {
-        const [clients, people, services, visits] = await Promise.all([
-          sb.from("clients").select("id, name, active").order("name").then(ok),
+        const soft = (q) => q.then((r) => (r.error ? [] : r.data || []));
+        const [clients, people, services, visits, reviews, serviceTypes] = await Promise.all([
+          sb.from("clients").select("id, name, qb_name, active").order("name").then(ok),
           sb.from("profiles").select("id, full_name, email, role, active").then(ok),
           sb.from("client_services").select("*").order("name").then(ok),
           sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", since).then(ok),
+          soft(sb.from("client_reviews").select("*")),
+          soft(sb.from("service_types").select("id, name, rate, billable")),
         ]);
-        return { clients, people, services, visits };
+        return { clients, people, services, visits, reviews, serviceTypes };
+      },
+      // One client's program year: time (with materials) and billable receipts
+      async clientYear(clientId, from, to) {
+        const [entries, receipts] = await Promise.all([
+          sb.from("time_entries").select("hours, service_type_id, description, site_minimum_amount, entry_date, entry_materials(name, quantity, unit_price)").eq("client_id", clientId).gte("entry_date", from).lte("entry_date", to).then(ok),
+          sb.from("receipts").select("vendor, amount, purchase_date, notes, kind, cost_type, duplicate_of").eq("client_id", clientId).eq("cost_type", "billable").is("duplicate_of", null).gte("purchase_date", from).lte("purchase_date", to).then((r) => (r.error ? [] : r.data)),
+        ]);
+        return { entries, receipts };
+      },
+      async saveReview(r, by) {
+        const row = { id: r.id, client_id: r.client_id, year_start: r.year_start, status: r.status, data: r.data, sent_at: r.sent_at || null, updated_at: new Date().toISOString(), updated_by_name: by };
+        ok(await sb.from("client_reviews").upsert(row, { onConflict: "client_id,year_start" }));
       },
       async save(s, by) { ok(await sb.from("client_services").upsert({ ...toRow(s), updated_at: new Date().toISOString(), updated_by_name: by })); },
       async remove(id) { ok(await sb.from("client_services").delete().eq("id", id)); },
@@ -99,6 +115,7 @@
       S(5, "Landscape oversight", "Landscape services", "", null, "monthly", 2, 150, { notes: "Needs someone assigned." }),
       S(6, "Holiday lights", "Seasonal decor and events", "Landscaper", null, "yearly", 0, null, { next: H.addDays(today, 300), vendor: "Landscaper" }),
     ] };
+    const serviceTypes = [{ id: "t1", name: "Horticultural Consulting Kasey Harman", rate: 200, billable: true }, { id: "t2", name: "Flower Services", rate: 85, billable: true }, { id: "t3", name: "Horticultural Technician", rate: 85, billable: true }];
     const visits = [
       { client_id: 1, user_id: "u3", entry_date: day(12) }, { client_id: 1, user_id: "u1", entry_date: day(20) }, { client_id: 1, user_id: "u3", entry_date: day(70) },
       { client_id: 2, user_id: "u3", entry_date: day(5) }, { client_id: 3, user_id: "u2", entry_date: day(9) }, { client_id: 4, user_id: "u1", entry_date: day(33) },
@@ -107,14 +124,21 @@
     return {
       async me() { return { id: "u1", full_name: "Kasey Demo", role: "admin", active: true }; },
       async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
-      async load() { return { clients, people, services: clone(db.services), visits }; },
+      async load() { return { clients, people, services: clone(db.services), visits, reviews: clone(db.reviews || []), serviceTypes }; },
+      async clientYear(clientId) {
+        const e = (d, hours, st, mats) => ({ entry_date: day(d), hours, service_type_id: st, description: "", site_minimum_amount: null, entry_materials: mats || [] });
+        if (String(clientId) !== "1") return { entries: [e(40, 2, "t1"), e(90, 1.5, "t1")], receipts: [] };
+        return { entries: [...Array(36)].map((_, i) => e(7 * i + 3, 2.5, "t2")).concat([...Array(9)].map((_, i) => e(30 * i + 10, 1.75, "t1")), [e(60, 1, "t3", [{ name: "Mitogrow fertilizer", quantity: 2, unit_price: 90 }])]),
+          receipts: [{ vendor: "Armstrong Growers", amount: 1240, notes: "Winter flowers" }, { vendor: "Sprinkler World", amount: 180, notes: "Drip parts" }] };
+      },
+      async saveReview(r) { db.reviews = (db.reviews || []).filter((x) => !(String(x.client_id) === String(r.client_id) && x.year_start === r.year_start)).concat([clone({ ...r, updated_by_name: "Kasey Demo" })]); save(); },
       async save(s) { const i = db.services.findIndex((x) => x.id === s.id); if (i >= 0) db.services[i] = clone(s); else db.services.push(clone(s)); save(); },
       async remove(id) { db.services = db.services.filter((x) => x.id !== id); save(); },
     };
   }
 
   const S = DEMO ? demoStore() : liveStore();
-  const state = { me: null, clients: [], people: [], services: [], visits: [], who: sessionStorage.getItem("hh-programs-who") || "" };
+  const state = { me: null, clients: [], people: [], services: [], visits: [], reviews: [], serviceTypes: [], who: sessionStorage.getItem("hh-programs-who") || "" };
   const myName = () => (state.me && (state.me.full_name || state.me.email)) || "";
   const clientName = (id) => (state.clients.find((c) => String(c.id) === String(id)) || {}).name || "Client";
   const q = DEMO ? "?demo" : "";
@@ -168,12 +192,13 @@
       <a class="nav-link" href="dashboard.html${q}">Dashboard</a>
       <a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a>
       <a class="nav-link" data-page="clients" href="programs.html${q}#clients">Client programs</a>
+      <a class="nav-link nav-sub" data-page="reviews" href="programs.html${q}#reviews">Annual reviews</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link" href="flowers.html${q}">Flower and garden planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${esc(TT)}">Time Tracker</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a><a class="nav-link" data-page="clients" href="programs.html${q}#clients">Clients</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a><a class="nav-link" data-page="clients" href="programs.html${q}#clients">Clients</a><a class="nav-link" data-page="reviews" href="programs.html${q}#reviews">Reviews</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     const out = async () => { await S.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;
     $("#signOutBtnMobile").onclick = out;
@@ -184,10 +209,13 @@
   function route() {
     window.scrollTo(0, 0);
     const h = location.hash;
-    const page = /^#client=/.test(h) ? "clients" : h === "#clients" ? "clients" : "due";
+    const page = /^#client=/.test(h) || h === "#clients" ? "clients" : /^#review/.test(h) ? "reviews" : "due";
     $$("[data-page]").forEach((a) => a.classList.toggle("active", a.dataset.page === page));
     const m = h.match(/^#client=([\w-]+)/);
     if (m) return renderClient(m[1]);
+    const r = h.match(/^#review=([\w-]+)/);
+    if (r) return renderReview(r[1]);
+    if (h === "#reviews") return renderReviews();
     if (h === "#clients") return renderClients();
     return renderDue();
   }
@@ -287,7 +315,7 @@
     $("#view").innerHTML = `
       <p class="small"><a href="#clients">‹ All clients</a></p>
       <div class="page-head"><div><p class="eyebrow">Client program</p><h1>${esc(c.name)}</h1></div>
-        <div class="btn-row"><button type="button" id="addSvc">+ Add a service</button></div></div>
+        <div class="btn-row"><a class="btn secondary" href="#review=${esc(c.id)}">Annual review</a><button type="button" id="addSvc">+ Add a service</button></div></div>
       ${list.length ? `<div class="pg-cards">${list.map((s) => svcCard(s)).join("")}</div>` : `<div class="card pg-empty"><p>No services yet. Tap <b>+ Add a service</b> for each thing we do here on a schedule: site visits, flower maintenance, EZ-FLO refills, tree pruning, holiday lights.</p></div>`}
       ${list.length ? `<h2 class="pg-h">The year at our rates <span class="muted small">${money0(year.reduce((a, b) => a + b, 0))} · ${hrs(hoursYear.reduce((a, b) => a + b, 0))}, plus materials and vendor work</span></h2>
       <div class="pg-year">${year.map((v, i) => `<div class="pg-mo" title="${H.MONTHS[i]}: ${money0(v)}, ${hrs(hoursYear[i])}"><i style="--h:${(v / max) * 100}%"></i><b>${v ? "$" + Math.round(v / 100) / 10 + "k" : ""}</b><span>${H.MONTHS[i]}</span></div>`).join("")}</div>` : ""}`;
@@ -387,6 +415,294 @@
       if (!$("#fDel", m).dataset.sure) { $("#fDel", m).dataset.sure = "1"; $("#fDel", m).textContent = "Tap again to delete"; return; }
       try { await S.remove(s.id); state.services = state.services.filter((x) => x.id !== s.id); close(); toast("Deleted."); route(); } catch (e) { fail(e); }
     };
+  }
+
+
+  // =====================================================================
+  // Annual Program Review and Budget (March to February)
+  //   #reviews          Every client with a program: this year's review
+  //   #review=ID        One client: last year by category, next year's
+  //                     budget with reasons, the check-in, and the Word file
+  // =====================================================================
+  const CATS = H.CATEGORIES;
+  // The program year being reviewed: March to February. In March 2027 we
+  // review Mar 2026 to Feb 2027 and budget Mar 2027 to Feb 2028.
+  function programYear(ref) {
+    const d = ref ? new Date(ref) : new Date();
+    const y = d.getMonth() + 1 >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+    return { start: `${y}-03-01`, end: `${y + 1}-02-28`, label: `March ${y} to February ${y + 1}`, next: `March ${y + 1} to February ${y + 2}`, y };
+  }
+  const PY_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2];
+  const blankReview = (clientId, py) => ({ id: uid(), client_id: clientId, year_start: py.start, status: "draft", data: { outside: [], qb: [], next: {}, checkin: {} } });
+  const reviewFor = (clientId, py) => state.reviews.find((r) => String(r.client_id) === String(clientId) && r.year_start === py.start);
+  const STATUS_R = { draft: ["Draft", "brown"], ready: ["Ready to send", "green"], sent: ["Sent", "gray"] };
+
+  // Budget by category: the client's services at our rates, month by month
+  function budgetByCat(clientId) {
+    const out = Object.fromEntries(CATS.map((c) => [c, { amount: 0, hours: 0 }]));
+    state.services.filter((s) => String(s.client_id) === String(clientId) && s.billable !== false).forEach((s) => {
+      const cat = CATS.includes(s.category) ? s.category : "Maintenance";
+      PY_MONTHS.forEach((m) => { const x = H.month(s, m); out[cat].amount += x.amount; out[cat].hours += x.hours; });
+    });
+    return out;
+  }
+
+  // Actuals by category, through us: QuickBooks invoice lines when they've
+  // been brought in, otherwise Time Tracker hours at list rates plus
+  // billable receipts and materials
+  function actualByCat(clientId, rv, year) {
+    const out = Object.fromEntries(CATS.map((c) => [c, { amount: 0, hours: 0, from: "" }]));
+    const qb = (rv.data.qb || []);
+    if (qb.length) {
+      qb.forEach((l) => { const c = CATS.includes(l.category) ? l.category : "Maintenance"; out[c].amount += Number(l.amount || 0); out[c].from = "QuickBooks"; });
+    } else if (year) {
+      const svc = Object.fromEntries(state.serviceTypes.map((s) => [s.id, s]));
+      (year.entries || []).forEach((e) => {
+        const s = svc[e.service_type_id] || {};
+        const c = H.categoryFor(s.name || e.description);
+        const labor = s.billable !== false && s.rate ? Number(e.hours || 0) * Number(s.rate) : 0;
+        const mats = (e.entry_materials || []).reduce((t, m) => t + Number(m.quantity || 0) * Number(m.unit_price || 0), 0);
+        out[c].amount += Math.max(labor, Number(e.site_minimum_amount || 0));
+        out[c].hours += Number(e.hours || 0);
+        if (mats) out[H.categoryFor((e.entry_materials || []).map((m) => m.name).join(" ")) || c].amount += mats;
+        out[c].from = "Time Tracker";
+      });
+      (year.receipts || []).forEach((r) => { const c = H.categoryFor(`${r.vendor} ${r.notes || ""}`); out[c].amount += Number(r.amount || 0); out[c].from = out[c].from || "Receipts"; });
+    }
+    return out;
+  }
+  const outsideByCat = (rv) => {
+    const out = Object.fromEntries(CATS.map((c) => [c, 0]));
+    (rv.data.outside || []).forEach((l) => { out[CATS.includes(l.category) ? l.category : "Maintenance"] += Number(l.amount || 0); });
+    return out;
+  };
+  // Next year's line for a category: what was typed, or a starting
+  // suggestion (the larger of budget and actual, rounded to $50)
+  function nextLine(rv, cat, budget, actual) {
+    const n = (rv.data.next || {})[cat];
+    if (n && n.amount !== undefined && n.amount !== null && n.amount !== "") return { amount: Number(n.amount), change: n.change || "", reason: n.reason || "", typed: true };
+    const base = Math.max(budget, actual);
+    return { amount: base ? Math.ceil(base / 50) * 50 : 0, change: "", reason: "", typed: false };
+  }
+  const changeOf = (line, budget) => line.change || (!budget && line.amount ? "new" : !line.amount && budget ? "less" : line.amount > budget * 1.05 ? "more" : line.amount < budget * 0.95 ? "less" : "keep");
+  const CHANGE = { keep: "Keep as is", more: "More time", less: "Less time", new: "New", stop: "Stop" };
+
+  function renderReviews() {
+    const py = programYear();
+    const ids = [...new Set(state.services.map((s) => String(s.client_id)))];
+    const list = state.clients.filter((c) => ids.includes(String(c.id))).sort((a, b) => a.name.localeCompare(b.name));
+    const counts = { draft: 0, ready: 0, sent: 0, none: 0 };
+    list.forEach((c) => { const r = reviewFor(c.id, py); counts[r ? r.status : "none"]++; });
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Annual Program Review and Budget</p><h1>Annual reviews</h1></div>
+        <div class="btn-row"><a class="btn secondary" href="#clients">Client programs</a></div></div>
+      <p class="muted pg-intro">Each March every client gets an overview of ${esc(py.label)}: what they spent with us and other vendors by category, how it compared with the budget, and next year's budget (${esc(py.next)}) with the reason for each change. January to March is when we put these together.</p>
+      <div class="stat-row">
+        <div class="stat pg-pink"><div class="label">Not started</div><div class="num">${counts.none}</div></div>
+        <div class="stat"><div class="label">Drafts</div><div class="num">${counts.draft}</div></div>
+        <div class="stat"><div class="label">Ready to send</div><div class="num">${counts.ready}</div></div>
+        <div class="stat"><div class="label">Sent</div><div class="num">${counts.sent}</div></div>
+      </div>
+      <div class="table-wrap"><table class="pg-table">
+        <thead><tr><th>Client</th><th class="num">This year's budget</th><th class="num">Next year</th><th>Status</th><th></th></tr></thead>
+        <tbody>${list.map((c) => {
+          const r = reviewFor(c.id, py);
+          const b = budgetByCat(c.id);
+          const bt = CATS.reduce((t, k) => t + b[k].amount, 0);
+          const nt = r ? CATS.reduce((t, k) => t + Number(((r.data.next || {})[k] || {}).amount || 0), 0) : 0;
+          const [label, tone] = r ? STATUS_R[r.status] : ["Not started", "pink"];
+          return `<tr><td><a href="#review=${esc(c.id)}"><strong>${esc(c.name)}</strong></a></td><td class="num">${money0(bt)}</td><td class="num">${nt ? money0(nt) : ""}</td>
+            <td><span class="pg-tag ${tone}">${esc(label)}</span></td><td><a href="#review=${esc(c.id)}">${r ? "Open" : "Start"} ›</a></td></tr>`;
+        }).join("") || `<tr><td colspan="5" class="muted">Add services to a client first (Client programs); every client with services gets a review.</td></tr>`}</tbody></table></div>`;
+  }
+
+  const yearCache = {};
+  async function renderReview(id) {
+    const c = state.clients.find((x) => String(x.id) === String(id));
+    if (!c) { $("#view").innerHTML = `<p class="muted">That client isn't on the list. <a href="#reviews">Back</a></p>`; return; }
+    const py = programYear();
+    let rv = reviewFor(c.id, py);
+    if (!rv) rv = blankReview(c.id, py);
+    const key = c.id + py.start;
+    if (!yearCache[key]) {
+      $("#view").innerHTML = `<p class="muted">Adding up ${esc(c.name)}'s year…</p>`;
+      try { yearCache[key] = await S.clientYear(c.id, py.start, py.end); } catch (e) { yearCache[key] = { entries: [], receipts: [] }; fail(e); }
+    }
+    drawReview(c, py, rv, yearCache[key]);
+  }
+
+  function drawReview(c, py, rv, year) {
+    const budget = budgetByCat(c.id), actual = actualByCat(c.id, rv, year), outside = outsideByCat(rv);
+    const shown = CATS.filter((k) => budget[k].amount || actual[k].amount || outside[k] || ((rv.data.next || {})[k] || {}).amount);
+    const sum = (f) => shown.reduce((t, k) => t + f(k), 0);
+    const lines = Object.fromEntries(shown.map((k) => [k, nextLine(rv, k, budget[k].amount, actual[k].amount)]));
+    const [label, tone] = STATUS_R[rv.status] || STATUS_R.draft;
+    const qbCount = (rv.data.qb || []).length;
+    const diff = (a, b) => { const d = a - b; return d ? `<span class="${d > 0 ? "pg-over" : "pg-under"}">${d > 0 ? "+" : "−"}${money0(Math.abs(d))}</span>` : "—"; };
+    const ci = rv.data.checkin || {};
+    $("#view").innerHTML = `
+      <p class="small"><a href="#reviews">‹ All annual reviews</a> · <a href="#client=${esc(c.id)}">${esc(c.name)}'s services</a></p>
+      <div class="page-head"><div><p class="eyebrow">Annual Program Review · ${esc(py.label)}</p><h1>${esc(c.name)}</h1></div>
+        <div class="btn-row"><span class="pg-tag ${tone}">${esc(label)}</span><button type="button" id="rvWord">Download Word</button></div></div>
+
+      <h2 class="pg-h">1. Last year by category <span class="muted small">${esc(py.label)}</span></h2>
+      <p class="small muted">Budget: the client's services at our rates. Through us: ${qbCount ? `${qbCount} QuickBooks invoice lines` : "Time Tracker hours at list rates, materials and billable receipts so far"}. Other vendors: what the client paid other companies directly.</p>
+      <div class="table-wrap"><table class="pg-table pg-rv">
+        <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Through us</th><th class="num">Over / under</th><th class="num">Hours (budget / logged)</th><th class="num">Other vendors</th><th class="num">Total spend</th></tr></thead>
+        <tbody>${shown.map((k) => `<tr><td>${esc(k)}</td><td class="num">${money0(budget[k].amount)}</td><td class="num">${money0(actual[k].amount)}</td><td class="num">${diff(actual[k].amount, budget[k].amount)}</td>
+          <td class="num">${budget[k].hours || actual[k].hours ? `${Math.round(budget[k].hours)} / ${Math.round(actual[k].hours)}` : ""}</td><td class="num">${outside[k] ? money0(outside[k]) : ""}</td><td class="num"><strong>${money0(actual[k].amount + outside[k])}</strong></td></tr>`).join("") || `<tr><td colspan="7" class="muted">No services, time or spend yet for this year.</td></tr>`}</tbody>
+        ${shown.length ? `<tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>${money0(sum((k) => budget[k].amount))}</strong></td><td class="num"><strong>${money0(sum((k) => actual[k].amount))}</strong></td><td class="num">${diff(sum((k) => actual[k].amount), sum((k) => budget[k].amount))}</td><td></td><td class="num"><strong>${money0(sum((k) => outside[k]))}</strong></td><td class="num"><strong>${money0(sum((k) => actual[k].amount + outside[k]))}</strong></td></tr></tfoot>` : ""}
+      </table></div>
+      <div class="btn-row pg-rv-acts">
+        <label class="btn secondary pg-file">Bring in QuickBooks invoices<input type="file" id="rvQb" accept=".xlsx,.csv" hidden></label>
+        ${qbCount ? `<button type="button" class="ghost small" id="rvQbClear">Use the Time Tracker instead</button>` : ""}
+        <span class="small muted">QuickBooks: Reports › Sales by Customer Detail, dates ${esc(nice(py.start))} to ${esc(nice(py.end))}, Export to Excel.</span>
+      </div>
+
+      <h2 class="pg-h">2. Other vendors the client pays directly</h2>
+      <p class="small muted">The landscaper's own charges, a pool or pest company, anything not billed through us, so the overview shows their whole spend.</p>
+      <div class="pg-outside">${(rv.data.outside || []).map((l, i) => `<div class="pg-out-row" data-i="${i}">
+          <input data-o="vendor" value="${esc(l.vendor || "")}" placeholder="Vendor">
+          <select data-o="category">${CATS.map((k) => `<option ${k === l.category ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
+          <input data-o="amount" type="number" step="1" value="${esc(l.amount ?? "")}" placeholder="$ for the year">
+          <input data-o="note" value="${esc(l.note || "")}" placeholder="Note">
+          <button type="button" class="ghost small" data-odel="${i}" aria-label="Remove">✕</button></div>`).join("")}</div>
+      <button type="button" class="secondary small" id="rvAddOut">+ Add a vendor</button>
+
+      <h2 class="pg-h">3. Next year's budget <span class="muted small">${esc(py.next)}</span></h2>
+      <p class="small muted">Starts at the larger of this year's budget and what was spent. Change any amount, pick what's changing and say why: the reason goes on the client's overview.</p>
+      <div class="table-wrap"><table class="pg-table pg-next-t">
+        <thead><tr><th>Category</th><th class="num">This year</th><th class="num">Next year</th><th>Change</th><th>Reason</th></tr></thead>
+        <tbody>${CATS.filter((k) => shown.includes(k) || (rv.data.next || {})[k]).map((k) => {
+          const l = lines[k] || nextLine(rv, k, 0, 0);
+          const ch = changeOf(l, budget[k].amount);
+          return `<tr data-cat="${esc(k)}"><td>${esc(k)}</td><td class="num">${money0(budget[k].amount)}</td>
+            <td class="num"><input data-n="amount" type="number" step="50" value="${esc(l.amount)}" class="${l.typed ? "" : "pg-suggest"}"></td>
+            <td><select data-n="change">${Object.entries(CHANGE).map(([v, t]) => `<option value="${v}" ${v === ch ? "selected" : ""}>${t}</option>`).join("")}</select></td>
+            <td><input data-n="reason" value="${esc(l.reason)}" placeholder="${ch === "more" ? "We went over because…" : ch === "less" ? "We need less because…" : ch === "new" ? "Why we suggest it" : "Optional"}"></td></tr>`;
+        }).join("")}</tbody>
+        <tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>${money0(sum((k) => budget[k].amount))}</strong></td><td class="num"><strong id="rvNextTotal">${money0(CATS.reduce((t, k) => t + Number((lines[k] || {}).amount || 0), 0))}</strong></td><td colspan="2" class="small muted">Plus materials. Our 2027 rates apply.</td></tr></tfoot>
+      </table></div>
+      <div class="btn-row pg-rv-acts"><select id="rvAddCat"><option value="">+ Add a category for next year…</option>${CATS.filter((k) => !shown.includes(k) && !(rv.data.next || {})[k]).map((k) => `<option>${esc(k)}</option>`).join("")}</select></div>
+
+      <h2 class="pg-h">4. Program check-in</h2>
+      <div class="grid2">
+        <div class="field"><label for="ciWork">Is the program still working? What went well, what didn't</label><textarea id="ciWork" rows="3">${esc(ci.working || "")}</textarea></div>
+        <div class="field"><label for="ciPrice">Pricing: does it still work for them?</label><textarea id="ciPrice" rows="3">${esc(ci.pricing || "")}</textarea></div>
+        <div class="field"><label for="ciNext">What we recommend adding or changing</label><textarea id="ciNext" rows="3">${esc(ci.recommend || "")}</textarea></div>
+        <div class="field"><label for="ciNote">Note to the client (opens the overview)</label><textarea id="ciNote" rows="3">${esc(ci.note || "")}</textarea></div>
+      </div>
+      <div class="btn-row pg-rv-acts">
+        <button type="button" id="rvSave">Save</button>
+        ${rv.status !== "ready" ? `<button type="button" class="secondary" data-status="ready">Mark ready to send</button>` : ""}
+        ${rv.status !== "sent" ? `<button type="button" class="secondary" data-status="sent">Mark sent</button>` : `<button type="button" class="secondary" data-status="draft">Back to draft</button>`}
+        <span class="small muted" id="rvState">${rv.updated_by_name ? `Last saved by ${esc(rv.updated_by_name)}` : "Not saved yet"}</span>
+      </div>`;
+
+    // Reading the screen back into the review
+    const collect = () => {
+      const next = {};
+      $$("tr[data-cat]").forEach((tr) => {
+        const k = tr.dataset.cat;
+        const amt = $("[data-n=amount]", tr);
+        next[k] = { amount: amt.value === "" ? null : Number(amt.value), change: $("[data-n=change]", tr).value, reason: $("[data-n=reason]", tr).value.trim() };
+      });
+      const outsideRows = $$(".pg-out-row").map((row) => ({ vendor: $("[data-o=vendor]", row).value.trim(), category: $("[data-o=category]", row).value, amount: $("[data-o=amount]", row).value === "" ? null : Number($("[data-o=amount]", row).value), note: $("[data-o=note]", row).value.trim() }));
+      rv.data = { ...rv.data, next, outside: outsideRows, checkin: { working: $("#ciWork").value.trim(), pricing: $("#ciPrice").value.trim(), recommend: $("#ciNext").value.trim(), note: $("#ciNote").value.trim() } };
+      return rv;
+    };
+    const save = async (msg) => {
+      collect();
+      try {
+        await S.saveReview(rv, myName());
+        rv.updated_by_name = myName();
+        const i = state.reviews.findIndex((x) => x.id === rv.id);
+        if (i >= 0) state.reviews[i] = rv; else state.reviews.push(rv);
+        if (msg) toast(msg);
+        return true;
+      } catch (e) { fail(e); return false; }
+    };
+    const redraw = () => drawReview(c, py, rv, year);
+    $$("[data-n=amount]").forEach((x) => (x.oninput = () => { x.classList.remove("pg-suggest"); const t = $$("[data-n=amount]").reduce((s, y) => s + Number(y.value || 0), 0); $("#rvNextTotal").textContent = money0(t); }));
+    $("#rvSave").onclick = () => save("Saved.").then(redraw);
+    $$("[data-status]").forEach((b) => (b.onclick = async () => { const was = rv.status; rv.status = b.dataset.status; if (rv.status === "sent") rv.sent_at = new Date().toISOString(); if (await save(rv.status === "sent" ? "Marked sent." : rv.status === "ready" ? "Ready to send." : "Back to draft.")) redraw(); else rv.status = was; }));
+    $("#rvAddOut").onclick = () => { collect(); rv.data.outside = [...(rv.data.outside || []), { vendor: "", category: "Landscape services", amount: null, note: "" }]; redraw(); };
+    $$("[data-odel]").forEach((b) => (b.onclick = () => { collect(); rv.data.outside.splice(Number(b.dataset.odel), 1); redraw(); }));
+    $("#rvAddCat").onchange = (e) => { const k = e.target.value; if (!k) return; collect(); rv.data.next = { ...(rv.data.next || {}), [k]: { amount: 0, change: "new", reason: "" } }; redraw(); };
+    $("#rvQb").onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const lines = await readSalesDetail(f, c, py);
+        if (!lines.length) { toast(`No ${c.name} lines between ${nice(py.start)} and ${nice(py.end)} in that file.`, true); return; }
+        collect(); rv.data.qb = lines; await save(`${lines.length} QuickBooks lines brought in.`); redraw();
+      } catch (err) { fail(err); }
+    };
+    if ($("#rvQbClear")) $("#rvQbClear").onclick = async () => { collect(); rv.data.qb = []; await save("Using the Time Tracker again."); redraw(); };
+    $("#rvWord").onclick = async (e) => {
+      const b = e.target; b.disabled = true; b.textContent = "Making the file…";
+      try {
+        collect();
+        await loadScript("vendor/docx.umd.js");
+        const blob = await window.ProgramDoc.annual({ client: c.name, py, budget, actual, outside, rv, cats: CATS.filter((k) => shown.includes(k) || (rv.data.next || {})[k]), changeOf, CHANGE });
+        saveBlob(blob, `${c.name} - Annual Program Overview - ${py.next.replace(/ to /, "-").replace(/March |February /g, (m) => m.slice(0, 3) + " ")}.docx`);
+      } catch (err) { fail(err); }
+      b.disabled = false; b.textContent = "Download Word";
+    };
+  }
+
+  // QuickBooks Sales by Customer Detail (Excel or CSV): the lines for this
+  // client in the program year, each put in a budget category from its
+  // product or service and description
+  async function readSalesDetail(file, client, py) {
+    let sheets;
+    if (/\.csv$/i.test(file.name)) {
+      const text = await file.text();
+      sheets = [text.split(/\r?\n/).map((l) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((x) => x.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"')))];
+    } else {
+      await loadScript("js/xlsx-lite.js");
+      sheets = (await window.XlsxLite.read(await file.arrayBuffer())).map((s) => s.rows);
+    }
+    const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const want = norm(client.name).replace(/\b(residence|estate|hoa|the)\b/g, "").trim();
+    const asDate = (v) => {
+      if (v instanceof Date) return v.toISOString().slice(0, 10);
+      const m = String(v || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : "";
+    };
+    const out = [];
+    for (const rows of sheets) {
+      const hi = rows.findIndex((r) => r.some((x) => /^date$/i.test(String(x).trim())) && r.some((x) => /^amount$/i.test(String(x).trim())));
+      if (hi < 0) continue;
+      const head = rows[hi].map((x) => String(x).trim().toLowerCase());
+      const col = (re) => head.findIndex((h) => re.test(h));
+      const cDate = col(/^date$/), cAmt = col(/^amount$/), cItem = col(/product|service|item/), cMemo = col(/memo|description/), cCust = col(/^customer|^name$/), cNum = col(/^num|^no\.?$/);
+      let group = "";
+      for (const r of rows.slice(hi + 1)) {
+        const first = String(r[0] || "").trim();
+        if (first && !asDate(r[cDate]) && !/^total/i.test(first)) group = first;
+        const date = asDate(r[cDate]);
+        if (!date || date < py.start || date > py.end) continue;
+        const cust = cCust >= 0 && r[cCust] ? String(r[cCust]) : group;
+        if (!norm(cust).includes(want) && !want.includes(norm(cust).split(" ")[0] || "-")) continue;
+        const amount = Number(String(r[cAmt]).replace(/[$,]/g, "")) || 0;
+        if (!amount) continue;
+        const item = cItem >= 0 ? String(r[cItem] || "") : "", memo = cMemo >= 0 ? String(r[cMemo] || "") : "";
+        out.push({ date, num: cNum >= 0 ? String(r[cNum] || "") : "", item, memo, amount, category: H.categoryFor(`${item} ${memo}`) });
+      }
+    }
+    return out;
+  }
+
+  const loaded = {};
+  function loadScript(src) {
+    if (!loaded[src]) loaded[src] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Couldn't load " + src)); document.head.appendChild(s); });
+    return loaded[src];
+  }
+  function saveBlob(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name.replace(/[\\/:*?"<>|]+/g, "");
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
   start();

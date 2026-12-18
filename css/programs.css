@@ -51,3 +51,18 @@ a.pg-row.brown { border-left-color: var(--brown); }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 a.btn.secondary { background: var(--white); color: var(--green); border: 1px solid var(--green); }
 .pg-h .small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* Annual review */
+.pg-rv td:first-child, .pg-next-t td:first-child { white-space: nowrap; }
+.pg-over { color: #A3125A; font-weight: 600; }
+.pg-under { color: #006B31; font-weight: 600; }
+.pg-rv-acts { margin: 10px 0 4px; }
+.pg-file { cursor: pointer; }
+.pg-outside { display: grid; gap: 8px; margin-bottom: 8px; }
+.pg-out-row { display: grid; grid-template-columns: 1.4fr 1.4fr 0.8fr 2fr auto; gap: 8px; align-items: center; }
+.pg-next-t input, .pg-next-t select { padding: 6px 8px; font-size: 0.86rem; }
+.pg-next-t input[data-n="amount"] { max-width: 120px; text-align: right; }
+.pg-next-t input[data-n="reason"] { min-width: 240px; }
+input.pg-suggest { color: var(--gray); font-style: italic; }
+#rvAddCat { max-width: 320px; }
+@media (max-width: 760px) { .pg-out-row { grid-template-columns: 1fr 1fr; } }
