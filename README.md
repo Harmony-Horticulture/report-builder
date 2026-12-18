@@ -83,6 +83,18 @@ The **Dashboard** (`dashboard.html`, admins) is the work: **Items due this week*
 
 This is a preference, not a lock: every admin can still open Finances. **Setting it up:** run `supabase/17_my_dashboard.sql` once in Supabase > SQL Editor (it also turns money off for Kasey). Try it without signing in: `dashboard.html?demo=kasey` and `home.html?demo=kasey`.
 
+## Client programs: each client's recurring services and who's due
+
+**Client programs** (`programs.html`, admins, on the home page under Office) keeps what each client gets from us all year: site visits, punch list walks, flower maintenance, EZ-FLO refills, tree pruning, holiday lights. Each service has who does it (a teammate, Landscaper or a vendor), how often (weekly to once a year, or one time), the months it runs, hours a visit (with a different number for June to September if needed), the rate, billable or not, and notes. Stop a service when it ends and it stays on the client's page.
+
+- **Who's due** (`programs.html#due`): every service overdue, due this week or next week, worked out from how often it runs and the last visit logged in the Time Tracker. A visit counts when the assigned person logs time at that client (any visit counts when nobody on the team is assigned). Filter by person. The dashboard has a **Visits due** tile too.
+- **Clients** (`programs.html#clients`): every client with services, who does them, what they come to this month at our rates and the next due date.
+- **One client** (`programs.html#client=ID`): each service as a card, and the year month by month at our rates. This feeds the Annual Program Review.
+
+- **Annual reviews** (`programs.html#reviews`): the March-to-February Annual Program Review for each client. Last year by budget category (budget from the client's services, actual from QuickBooks when you load a Sales by Customer Detail export, otherwise from logged time at our rates plus materials and billable receipts), other vendors the client paid, next year's budget with a reason for each change, and check-in notes. Save it, mark it ready or sent, and **Download Word** for a branded Annual Program Overview to send by March 1.
+
+**Setting it up:** run `supabase/18_service_schedule.sql` and then `supabase/19_annual_reviews.sql` once in Supabase > SQL Editor. It also adds the starting list from the Ongoing Services by Month sheet (Bert, Binkowski, Musil and Stickles); Kristen's oversight rows come in with nobody assigned. Try it without signing in: `programs.html?demo`.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).
