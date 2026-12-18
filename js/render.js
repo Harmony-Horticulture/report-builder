@@ -187,8 +187,12 @@
   // "Completed by Robbie on 12/11/26"
   const completedLine = (it) => ["Completed", it.done_by ? `by ${it.done_by}` : "", it.done_on ? `on ${shortDate(it.done_on)}` : ""].filter(Boolean).join(" ");
   // The small notes under a punch item's task (approval, carried over)
+  // Billable, No charge or Recommendation only, set on each punch list item
+  const BILLING = [["billable", "Billable"], ["nb", "No charge"], ["rec", "Recommendation only"]];
+  const billingLabel = (k) => (BILLING.find((b) => b[0] === k) || [, ""])[1];
   function punchTags(it) {
     const tags = [];
+    if (billingLabel(it.bill)) tags.push(billingLabel(it.bill));
     if (it.approval === "yes" && it.owner_decision) tags.push(`${it.owner_decision.decision === "approved" ? "Approved" : "Declined"}${it.owner_decision.decided_name ? ` by ${it.owner_decision.decided_name}` : ""}${it.owner_decision.decided_at ? ` on ${shortDate(String(it.owner_decision.decided_at).slice(0, 10))}` : ""}`);
     else if (it.approval === "yes") tags.push(it.approver ? `Approval needed from ${it.approver}` : "Approval needed");
     if (it.carried) tags.push(`Carried over from ${shortDate(it.carried)}`);
@@ -691,5 +695,5 @@
   }
   const firstText = (it) => String(it.text || it.note || "").trim();
 
-  window.Report = { approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent, photosOf, allPhotos, monthLabel, monthShort, INCLUDE, includes, EXEC_TYPE, nextSteps, glanceText, findLayout, layoutIdOf, openPhoto, openPhotoById };
+  window.Report = { BILLING, billingLabel, approvalItems, addApprovals, approvalKey, awaiting, awaitingHtml, TIERS, esc, parseRich, richHtml, plain, niceDate, fileBase, sectionHasContent, groupPriorities, signatureLines, reportHtml, STATUSES, statusLabel, tierShort, tierFull, completedLine, tierRank, shortDate, dueLabel, groupPunch, punchCounts, punchTags, punchVisible, mapUrl, numberPunch, overviewMap, setMapToken, visitInfo, toMins, roundQ, clock12, fmtHours, assignees, assignedTo, itemsFor, forRecipient, ASSIGNABLE, ENTRY_SECTIONS, isEntry, applyLayout, itemStatusLine, itemHasContent, photosOf, allPhotos, monthLabel, monthShort, INCLUDE, includes, EXEC_TYPE, nextSteps, glanceText, findLayout, layoutIdOf, openPhoto, openPhotoById };
 })();
