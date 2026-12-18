@@ -82,7 +82,7 @@
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const since = isoDate(new Date(Date.now() - 180 * DAY));
-        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals] = await Promise.all([
+        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals, programs, visits] = await Promise.all([
           soft(sb.from("leads").select("id, lead_date, created_at, updated_at, project_name, contact_name, company, email, phone, channel, stage, in_quickbooks, won_at, details")),
           soft(sb.from("lead_notes").select("lead_id, created_at, author_name, body, automatic").order("created_at", { ascending: false }).limit(60)),
           soft(sb.from("lead_intakes").select("lead_id, source, submitted_at").order("submitted_at", { ascending: false }).limit(30)),
@@ -95,8 +95,10 @@
           soft(sb.from("finance_snapshots").select("kind, as_of, data").order("as_of", { ascending: false }).limit(40)),
           soft(sb.from("cash_todo_actions").select("id, todo_key, action, title, detail, amount, acted_by_name, acted_at").order("acted_at", { ascending: false }).limit(500)),
           soft(sb.from("report_approvals").select("report_id, item_id")),
+          soft(sb.from("client_services").select("*").eq("active", true)),
+          soft(sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", isoDate(new Date(Date.now() - 400 * DAY)))),
         ]);
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals };
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals, programs, visits };
       },
       // Mark a cash to-do done or dismissed, or undo that
       async act(row) { ok(await sb.from("cash_todo_actions").upsert(row, { onConflict: "todo_key" })); },
@@ -170,7 +172,15 @@
     const writeA = (a) => { try { localStorage.setItem(AKEY, JSON.stringify(a)); } catch (e) { /* private mode */ } };
     return {
       async me() { return me; }, async signIn() {}, async signOut() {},
-      async load() { return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [] }; },
+      async load() {
+        const programs = [
+          { id: "p1", client_id: "c1", name: "Flower maintenance", assigned_to: "Stephanie Lara", user_id: "u3", cadence: "weekly", active: true },
+          { id: "p2", client_id: "c5", name: "Site visit", assigned_to: "Kasey Harman", user_id: "u1", cadence: "monthly", active: true },
+          { id: "p3", client_id: "c4", name: "EZ-FLO refill", assigned_to: "Stephanie Lara", user_id: "u3", cadence: "every_2_months", active: true },
+        ];
+        const visits = [{ client_id: "c1", user_id: "u3", entry_date: day(9) }, { client_id: "c5", user_id: "u1", entry_date: day(1) }, { client_id: "c4", user_id: "u3", entry_date: day(58) }];
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [], programs, visits };
+      },
       async savePrefs(showFinances, startPage) {
         me.show_finances = showFinances; me.start_page = startPage;
         try { localStorage.setItem(PKEY + (kasey ? "-k" : ""), JSON.stringify({ show_finances: showFinances, start_page: startPage })); } catch (e) { /* private mode */ }
@@ -577,6 +587,10 @@
     });
     dueSoon.sort((a, b) => String(a.it.due).localeCompare(String(b.it.due)));
     att.dueSoon = dueSoon; att.waitingOwner = waitingOwner;
+    // Recurring services due this week or overdue (Client programs)
+    const HS = window.HHSchedule;
+    att.visitsDue = HS ? (d.programs || []).map((s) => ({ s, d: HS.due(s, d.visits || [], isoDate(p.today)) }))
+      .filter((x) => x.d.status === "overdue" || x.d.status === "week").sort((a, b) => a.d.next.localeCompare(b.d.next)) : [];
 
     return { p, att, week, pipe, assigned, feed: feed.slice(0, 25), amount, client, person };
   }
@@ -606,6 +620,8 @@
         row: (l) => [leadName(l), `Won ${l.won_at ? ago(l.won_at) : ""}`, leadLink(l.id)], all: "leads.html" + Q },
       { k: "dueSoon", label: "Items due this week", sub: c.att.dueSoon.length ? "From each client's latest report: due within 7 days or overdue" : "Nothing due in the next 7 days", color: "pink", list: c.att.dueSoon,
         row: (x) => [`${x.r.client_name || "Client"}: ${x.text}`, `${x.it.due < isoDate(c.p.today) ? "Overdue · " : ""}due ${niceDate(x.it.due)}${x.it.assigned ? " · " + x.it.assigned : ""}`, reportLink(x.r)], all: "index.html" + Q, allLabel: "Open Reports" },
+      { k: "visitsDue", label: "Visits due", sub: c.att.visitsDue.length ? "Recurring services overdue or due this week" : "Every client is on schedule", color: "green", list: c.att.visitsDue,
+        row: (x) => [`${c.client[x.s.client_id] || "Client"}: ${x.s.name}`, `${x.d.status === "overdue" ? "Overdue · was due " : "Due "}${niceDate(x.d.next)} · ${x.s.assigned_to || "Not assigned"}`, "programs.html" + Q + "#client=" + encodeURIComponent(x.s.client_id)], all: "programs.html" + Q + "#due", allLabel: "Open Who's due" },
       { k: "waitingOwner", label: "Waiting on the owner", sub: c.att.waitingOwner.length ? "Items the owner still has to approve" : "No approvals waiting", color: "brown", list: c.att.waitingOwner,
         row: (x) => [`${x.r.client_name || "Client"}: ${x.text}`, x.it.approver ? `Approval: ${x.it.approver}` : "Approval needed", reportLink(x.r)], all: "index.html" + Q, allLabel: "Open Reports" },
       { k: "pending", label: "Hours to approve", sub: c.att.pending.length ? `${hrs(c.att.pending.reduce((t, e) => t + Number(e.hours || 0), 0))}${fin ? " · " + money(sum(c.att.pending)) : ""}` : "All caught up", color: "brown", list: c.att.pending,
@@ -616,7 +632,7 @@
         row: (r) => [r.client_name || "Untitled report", `${r.status === "review" ? "In review" : "Draft"} · ${consultantName(r) || c.person[r.user_id] || ""} · ${ago(r.updated_at)}`, reportLink(r)], all: "index.html", allLabel: "Open Reports" },
     ].filter((a) => fin || a.k !== "toExport");
     // Client work first, then leads, then time
-    const ORDER = ["dueSoon", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
+    const ORDER = ["visitsDue", "dueSoon", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
     ATT.sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
 
     const maxPipe = Math.max(1, ...c.pipe.filter((x) => OPEN.includes(x.k)).map((x) => x.n));
@@ -1107,6 +1123,7 @@
       <a class="nav-link" data-page="finances" href="dashboard.html${q}#finances">Finances</a>
       <a class="nav-link nav-sub" data-page="forecast" href="dashboard.html${q}#forecast">Cash forecast</a>
       <a class="nav-link nav-sub" href="statements.html${q}">Statement check</a>
+      <a class="nav-link" href="programs.html${q}#due">Client programs</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link" href="flowers.html${q}">Flower and garden planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>

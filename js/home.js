@@ -37,6 +37,7 @@
     receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
     car: svg('<path d="M5 17h14M6.5 17l1.6-5.2A2 2 0 0 1 10 10.4h4a2 2 0 0 1 1.9 1.4L17.5 17"/><circle cx="8" cy="18.5" r="1.5"/><circle cx="16" cy="18.5" r="1.5"/>'),
     newreport: svg('<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
+    calendar: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14l2 2 4-4"/>'),
     timereports: svg('<rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 3v3M16 3v3M8 13h3M8 16.5h6"/>'),
   };
 
@@ -53,6 +54,7 @@
     { group: "office", who: "admin", icon: "leads", name: "Harmony Leads", what: "The leads board: who to call today, next steps and the pipeline.", href: "leads-app/" + q },
     { group: "office", who: "admin", icon: "list", name: "Leads list", what: "Every lead with intake answers and photos, Copy for QuickBooks and Excel.", href: "leads.html" + q },
     { group: "office", who: "admin", icon: "dash", name: "Dashboard", what: "Items due, approvals waiting, leads to call and the week's work.", href: "dashboard.html" + q },
+    { group: "office", who: "admin", icon: "calendar", name: "Client programs", what: "Each client's recurring services and who's due where this week.", href: "programs.html" + q + "#due" },
     { group: "office", who: "admin", icon: "flower", name: "Flower and garden planner", what: "Seasonal flowers, herbs and vegetables: pricing and the order list.", href: "flowers.html" + q },
     { group: "office", who: "admin", icon: "people", name: "People and access", what: "Invite someone, set their role (admin, consultant, technician) or switch them off.", href: TT + "#people" },
     { group: "money", who: "admin", icon: "dash", name: "Finances", what: "Cash, money owed to us, what we owe and what's ready to bill.", href: "dashboard.html" + q + "#finances" },
