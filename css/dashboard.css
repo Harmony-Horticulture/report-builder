@@ -78,6 +78,7 @@ a.pipe-row b { text-align: right; }
 .att-list li a:hover { background: var(--panel); }
 .att-list li a span { font-size: 0.8rem; color: var(--gray); }
 
+@media (min-width: 1101px) { .week-grid.no-money { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 1100px) {
   .week-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -195,3 +196,19 @@ button.tip-act:hover { filter: none; background: #F7F7F7; }
 .est-list li small { display: block; color: var(--gray); font-size: 0.74rem; }
 .est-list li b { white-space: nowrap; }
 @media (max-width: 700px) { .est-grid { grid-template-columns: 1fr; } }
+
+/* My dashboard settings */
+.card.prefs { margin-top: 26px; display: grid; gap: 14px; }
+.pref-row { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; cursor: pointer; }
+.pref-row input[type="checkbox"] { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--green); }
+.pref-start { align-items: center; flex-wrap: wrap; }
+.pref-start select { max-width: 300px; }
+
+/* Finances page */
+.fin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fin-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+a.fin-link { display: flex; flex-direction: column; gap: 4px; background: var(--white); border-radius: var(--radius); padding: 14px 16px; border-left: 6px solid var(--green); text-decoration: none; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+a.fin-link:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.09); }
+a.fin-link strong { color: var(--brown); }
+a.fin-link span { font-size: 0.82rem; color: var(--gray); }
+@media (max-width: 760px) { .fin-grid { grid-template-columns: 1fr; } }

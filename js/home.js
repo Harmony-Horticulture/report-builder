@@ -52,40 +52,60 @@
     { group: "quick", who: "everyone", icon: "time", name: "My time", what: "Your week, your clock punches and your time card.", href: TT + "#mytime" },
     { group: "office", who: "admin", icon: "leads", name: "Harmony Leads", what: "The leads board: who to call today, next steps and the pipeline.", href: "leads-app/" + q },
     { group: "office", who: "admin", icon: "list", name: "Leads list", what: "Every lead with intake answers and photos, Copy for QuickBooks and Excel.", href: "leads.html" + q },
-    { group: "office", who: "admin", icon: "dash", name: "Admin dashboard", what: "Cash, money owed to us and what we owe, at a glance.", href: "dashboard.html" + q },
-    { group: "office", who: "admin", icon: "forecast", name: "Cash forecast", what: "What's coming in and going out over the next weeks.", href: "dashboard.html" + q + "#forecast" },
-    { group: "office", who: "admin", icon: "statement", name: "Statement check", what: "Check a vendor statement against QuickBooks before paying.", href: "statements.html" + q },
+    { group: "office", who: "admin", icon: "dash", name: "Dashboard", what: "Items due, approvals waiting, leads to call and the week's work.", href: "dashboard.html" + q },
     { group: "office", who: "admin", icon: "flower", name: "Flower and garden planner", what: "Seasonal flowers, herbs and vegetables: pricing and the order list.", href: "flowers.html" + q },
-    { group: "office", who: "admin", icon: "timereports", name: "Time reports", what: "Everyone's time, Not billed yet, and the QuickBooks files.", href: TT + "#review" },
     { group: "office", who: "admin", icon: "people", name: "People and access", what: "Invite someone, set their role (admin, consultant, technician) or switch them off.", href: TT + "#people" },
+    { group: "money", who: "admin", icon: "dash", name: "Finances", what: "Cash, money owed to us, what we owe and what's ready to bill.", href: "dashboard.html" + q + "#finances" },
+    { group: "money", who: "admin", icon: "forecast", name: "Cash forecast", what: "What's coming in and going out over the next weeks.", href: "dashboard.html" + q + "#forecast" },
+    { group: "money", who: "admin", icon: "statement", name: "Statement check", what: "Check a vendor statement against QuickBooks before paying.", href: "statements.html" + q },
+    { group: "money", who: "admin", icon: "timereports", name: "Time reports", what: "Everyone's time, Not billed yet, and the QuickBooks files.", href: TT + "#review" },
   ];
+  // Client reports live under Everyday (Reports); money and financial
+  // reports have their own group, folded away for anyone who turned
+  // money off on their dashboard
   const GROUPS = [
     { id: "everyday", title: "Everyday" },
     { id: "quick", title: "Shortcuts" },
     { id: "office", title: "Office", note: "Admins only" },
+    { id: "money", title: "Finances and financial reports", note: "Admins only" },
   ];
   const canUse = (app, role) => app.who === "everyone" || app.who === role;
 
+  // View as consultant: an admin can see the home page exactly as a
+  // consultant does. Kept on this device until they switch back.
+  const VKEY = "hh-home-as-consultant";
+  const asConsultant = () => { try { return localStorage.getItem(VKEY) === "1"; } catch (e) { return false; } };
   function render(user) {
-    const role = user.role;
+    const viewing = user.role === "admin" && asConsultant();
+    const role = viewing ? "consultant" : user.role;
+    const showMoney = user.show_finances !== false;
     const first = String(user.full_name || user.email || "").trim().split(/\s+/)[0];
     const h = new Date().getHours();
     $("#hello").textContent = `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${first ? ", " + first : ""}`;
     $("#whoName").textContent = user.full_name || user.email || "";
     $("#whoRole").textContent = ROLE_NAMES[role] || "Consultant";
-    $("#tiles").innerHTML = GROUPS.map((g) => {
-      const apps = APPS.filter((a) => a.group === g.id && canUse(a, role));
-      if (!apps.length) return "";
-      return `<section class="hm-group">
-        <h2>${esc(g.title)}${g.note ? ` <span class="hm-note">${esc(g.note)}</span>` : ""}</h2>
-        <div class="hm-grid">${apps.map((a) => `
+    const tiles = (apps) => `<div class="hm-grid">${apps.map((a) => `
           <a class="hm-tile" href="${esc(a.href)}">
             <span class="hm-icon">${ICONS[a.icon]}</span>
             <span class="hm-text"><strong>${esc(a.name)}</strong><span>${esc(a.what)}</span></span>
           </a>`).join("")}
-        </div>
-      </section>`;
+        </div>`;
+    const viewBar = user.role !== "admin" ? "" : viewing
+      ? `<div class="hm-viewas on"><span>You're seeing the apps as a consultant does.</span><button type="button" data-viewas="0">Back to my admin view</button></div>`
+      : `<div class="hm-viewas"><button type="button" data-viewas="1">View as consultant</button></div>`;
+    $("#tiles").innerHTML = viewBar + GROUPS.map((g) => {
+      const apps = APPS.filter((a) => a.group === g.id && canUse(a, role));
+      if (!apps.length) return "";
+      const head = `${esc(g.title)}${g.note ? ` <span class="hm-note">${esc(g.note)}</span>` : ""}`;
+      if (g.id === "money" && !showMoney) {
+        return `<details class="hm-group hm-fold"><summary><h2>${head}</h2><span class="hm-note">Tap to show</span></summary>${tiles(apps)}</details>`;
+      }
+      return `<section class="hm-group"><h2>${head}</h2>${tiles(apps)}</section>`;
     }).join("");
+    document.querySelectorAll("[data-viewas]").forEach((b) => (b.onclick = () => {
+      try { localStorage.setItem(VKEY, b.dataset.viewas); } catch (e) { /* private mode */ }
+      render(user); window.scrollTo(0, 0);
+    }));
   }
 
   // ------------------------------------------------------------------
@@ -95,12 +115,13 @@
   async function me() {
     if (DEMO) {
       const role = params.get("demo") === "consultant" ? "consultant" : params.get("demo") === "technician" ? "technician" : "admin";
+      if (params.get("demo") === "kasey") return { full_name: "Kasey Demo", role: "admin", active: true, show_finances: false, start_page: "dashboard" };
       return { full_name: role === "admin" ? "Krista Demo" : "Casey Consultant", role, active: true };
     }
     sb = sb || window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
     const { data } = await sb.auth.getSession();
     if (!data.session) return null;
-    const res = await sb.from("profiles").select("id, email, full_name, role, active").eq("id", data.session.user.id).single();
+    const res = await sb.from("profiles").select("*").eq("id", data.session.user.id).single();
     if (res.error) throw new Error(res.error.message);
     return res.data;
   }
@@ -135,6 +156,16 @@
     if (DEMO) {
       $("#demoBanner").classList.remove("hidden");
       $("#demoBanner").innerHTML = `Demo: ${user.role === "admin" ? `the admin view. <a href="home.html?demo=consultant">See the consultant view</a>` : `the consultant view. <a href="home.html?demo">See the admin view</a>`}`;
+    }
+    // Opening the apps fresh (a bookmark or the phone icon, not a link from
+    // another Harmony app) goes to the person's start page, once per visit
+    let first = false;
+    try { first = !sessionStorage.getItem("hh-dash-seen"); sessionStorage.setItem("hh-dash-seen", "1"); } catch (e) { /* private mode */ }
+    const fromOurApps = document.referrer && new URL(document.referrer).origin === location.origin;
+    if (!DEMO && first && !fromOurApps && user.role === "admin") {
+      const sp = user.start_page; // empty until they pick one: stay here
+      if (sp === "dashboard") { location.replace("dashboard.html"); return; }
+      if (sp === "reports") { location.replace("index.html"); return; }
     }
     render(user);
     $("#signOutBtn").onclick = async () => { if (sb) await sb.auth.signOut(); location.reload(); };

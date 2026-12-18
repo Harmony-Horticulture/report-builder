@@ -2372,10 +2372,16 @@
       const [clients, types, settings, people] = await Promise.all([S.listClients(), S.listReportTypes(), S.getSettings(), S.listPeople().catch(() => [])]);
       state.clients = clients; state.types = types; state.settings = settings; state.people = people || [];
       R.setMapToken(settings.map_token);
-      // Admins land on the dashboard when they first open the app (once per visit)
+      // When they first open the app (once per visit), admins land on their
+      // start page: the dashboard unless they picked All apps or Reports
+      // under My dashboard (17_my_dashboard.sql)
       if (isAdmin() && S.mode !== "demo" && !location.hash.replace(/^#\/?/, "")) {
         let seen = true; try { seen = !!sessionStorage.getItem("hh-dash-seen"); } catch (e) { /* private mode */ }
-        if (!seen) { location.replace("dashboard.html"); return; }
+        const startPage = me.start_page || "dashboard";
+        if (!seen && startPage !== "reports") {
+          try { sessionStorage.setItem("hh-dash-seen", "1"); } catch (e) { /* private mode */ }
+          location.replace(startPage === "home" ? "home.html" : "dashboard.html"); return;
+        }
       }
       renderShell();
       onRoute();

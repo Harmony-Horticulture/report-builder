@@ -67,9 +67,21 @@ This app is separate from the Time Tracker (its own code and its own web address
 **`home.html`** is one home page for every Harmony app: `https://harmony-horticulture.github.io/report-builder/home.html`. Sign in once (same login as everything else) and it shows a tile for each app the person's role can use:
 
 - **Everyone** (consultants, technicians, admins): Time Tracker, Reports, SOPs
-- **Admins only** (Office): Harmony Leads board, Leads list, Admin dashboard, Cash forecast, Statement check, Flower and garden planner, Time reports, and People and access
+- **Admins only** (Office): Harmony Leads board, Leads list, Dashboard, Flower and garden planner, and People and access
+- **Admins only** (Finances and financial reports): Finances, Cash forecast, Statement check and Time reports. Folded away (tap to show) for anyone who turned money off on their dashboard
+- **View as consultant** (admins): shows the home page exactly as a consultant sees it, until **Back to my admin view**. Remembered on that device
 
 Tapping the Harmony logo in any app (Time Tracker, Reports, SOPs, Leads, Dashboard, Statement check, Flower and garden planner, Harmony Leads) comes back here, and every menu has an **All apps** link. Hiding a tile is only for tidiness: each app and the database security rules still check the role. On a phone, open the page and Share > Add to Home Screen to get a **Harmony** icon. Try it without signing in: `home.html?demo` (admin view) or `home.html?demo=consultant`.
+
+## Dashboard and Finances: work and money on separate pages
+
+The **Dashboard** (`dashboard.html`, admins) is the work: **Items due this week** and **Waiting on the owner** (from each client's latest report), reports not sent, leads to call, hours to approve, the week, the pipeline and recent activity. The money has its own **Finances** page (`dashboard.html#finances`): cash flow, today's cash to-dos, money in and out by month, billable dollars, Ready for QuickBooks, and links to the Cash forecast, Statement check, Time reports, Receipts and Mileage.
+
+**My dashboard** (bottom of the dashboard) is each person's own setting:
+- **Show money on my dashboard:** on, the cash flow and billable dollars also show on the dashboard (as before). Off, the dashboard is just the work and the money stays on Finances, one tap away. Kasey starts with it off.
+- **When I open the apps, start on:** This dashboard, All apps or Reports (the consultant view). Used the first time the apps are opened in a visit (a bookmark or the phone icon), not when moving between apps. Left alone, the apps open as they always have.
+
+This is a preference, not a lock: every admin can still open Finances. **Setting it up:** run `supabase/17_my_dashboard.sql` once in Supabase > SQL Editor (it also turns money off for Kasey). Try it without signing in: `dashboard.html?demo=kasey` and `home.html?demo=kasey`.
 
 ## Leads
 
