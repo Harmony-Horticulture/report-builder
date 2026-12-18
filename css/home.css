@@ -29,3 +29,14 @@ body.home { background: var(--panel); }
   .hm-grid { grid-template-columns: 1fr; gap: 10px; }
   .hm-tile { padding: 14px; }
 }
+
+/* View as consultant, and the folded Finances group */
+.hm-viewas { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; margin: -6px 0 18px; }
+.hm-viewas button { background: var(--white); color: var(--brown); border: 1px solid var(--brown); border-radius: 20px; padding: 6px 14px; font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+.hm-viewas.on { justify-content: space-between; background: #FDE7F1; color: #A3125A; border-radius: 10px; padding: 10px 14px; font-weight: 600; font-size: 0.88rem; }
+.hm-fold summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 6px; border-bottom: 2px solid var(--leaf); margin-bottom: 14px; }
+.hm-fold summary::-webkit-details-marker { display: none; }
+.hm-fold summary h2 { border: 0; margin: 0; padding-bottom: 6px; }
+.hm-fold summary h2::before { content: "▸ "; }
+.hm-fold[open] summary h2::before { content: "▾ "; }
+.hm-fold[open] summary > .hm-note { display: none; }

@@ -75,17 +75,18 @@
       async me() {
         const { data } = await sb.auth.getSession();
         if (!data.session) return null;
-        return ok(await sb.from("profiles").select("id, email, full_name, role, active").eq("id", data.session.user.id).single());
+        // "*" so the page still opens before 17_my_dashboard.sql has been run
+        return ok(await sb.from("profiles").select("*").eq("id", data.session.user.id).single());
       },
       async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const since = isoDate(new Date(Date.now() - 180 * DAY));
-        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions] = await Promise.all([
+        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals] = await Promise.all([
           soft(sb.from("leads").select("id, lead_date, created_at, updated_at, project_name, contact_name, company, email, phone, channel, stage, in_quickbooks, won_at, details")),
           soft(sb.from("lead_notes").select("lead_id, created_at, author_name, body, automatic").order("created_at", { ascending: false }).limit(60)),
           soft(sb.from("lead_intakes").select("lead_id, source, submitted_at").order("submitted_at", { ascending: false }).limit(30)),
-          soft(sb.from("reports").select("id, client_name, property, status, consultant, type_name, created_at, updated_at, sent_at, user_id")),
+          soft(sb.from("reports").select("id, client_id, client_name, property, status, consultant, type_name, report_date, sections, content, created_at, updated_at, sent_at, user_id")),
           soft(sb.from("report_sends").select("report_id, sent_by, sent_to, sent_at").order("sent_at", { ascending: false }).limit(30)),
           soft(sb.from("time_entries").select("id, user_id, client_id, property, entry_date, hours, service_type_id, site_minimum_amount, status, qb_exported_at, created_at, entry_materials(quantity, unit_price)").gte("entry_date", since)),
           soft(sb.from("service_types").select("id, name, rate, billable")),
@@ -93,12 +94,15 @@
           soft(sb.from("profiles").select("id, full_name, email")),
           soft(sb.from("finance_snapshots").select("kind, as_of, data").order("as_of", { ascending: false }).limit(40)),
           soft(sb.from("cash_todo_actions").select("id, todo_key, action, title, detail, amount, acted_by_name, acted_at").order("acted_at", { ascending: false }).limit(500)),
+          soft(sb.from("report_approvals").select("report_id, item_id")),
         ]);
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions };
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals };
       },
       // Mark a cash to-do done or dismissed, or undo that
       async act(row) { ok(await sb.from("cash_todo_actions").upsert(row, { onConflict: "todo_key" })); },
       async undo(key) { ok(await sb.from("cash_todo_actions").delete().eq("todo_key", key)); },
+      // My own dashboard settings (17_my_dashboard.sql)
+      async savePrefs(showFinances, startPage) { ok(await sb.rpc("set_my_dashboard", { p_show_finances: showFinances, p_start_page: startPage })); },
     };
   }
 
@@ -134,11 +138,15 @@
       { lead_id: "l10", created_at: at(1, 16), author_name: "Krista O'Malley", body: "Stage changed to Won", automatic: true },
     ];
     const intakes = [{ lead_id: "l3", source: "intake_form", submitted_at: at(2, 11) }, { lead_id: "l1", source: "website", submitted_at: at(0, 8) }];
+    const punch = [{ key: "punch", title: "Punch List", kind: "punchlist" }];
+    const items = (...list) => ({ punch: { items: list.map(([id, text, assigned, dueIn, o = {}]) => ({ id, text, assigned, due: dueIn == null ? "" : day(-dueIn), status: o.done ? "done" : "open", approval: o.approval ? "yes" : "", approver: o.approval || "" })) } });
     const reports = [
-      { id: "r1", client_name: "Marigold Residence", property: "Main house", status: "sent", consultant: "Kasey Harman", type_name: "Site visit", created_at: at(5), updated_at: at(1), sent_at: at(1, 15), user_id: "u1" },
+      { id: "r1", client_id: "c1", client_name: "Marigold Residence", property: "Main house", status: "sent", consultant: "Kasey Harman", type_name: "Site visit", report_date: day(1), created_at: at(5), updated_at: at(1), sent_at: at(1, 15), user_id: "u1",
+        sections: punch, content: items(["i1", "Replace two dead lantana by the front walk", "Landscaper", 3], ["i2", "Deep root feed the citrus", "Vendor", 10, { approval: "Jamie Marigold" }], ["i3", "Refill the EZ-FLO tank", "Stephanie", -2], ["i4", "Trim back the bougainvillea", "Landscaper", 5, { done: true }]) },
       { id: "r2", client_name: "Saguaro Heights HOA", property: "Entry", status: "draft", consultant: "Robbie Stephens", type_name: "Site visit", created_at: at(3), updated_at: at(3), user_id: "u2" },
       { id: "r3", client_name: "Agave Residence", property: "", status: "review", consultant: "Stephanie Lara", type_name: "Diagnostic", created_at: at(2), updated_at: at(0, 8), user_id: "u3" },
-      { id: "r4", client_name: "Palo Verde Estate", property: "", status: "sent", consultant: "Kasey Harman", type_name: "Monthly oversight", created_at: at(9), updated_at: at(8), sent_at: at(8, 11), user_id: "u1" },
+      { id: "r4", client_id: "c5", client_name: "Palo Verde Estate", property: "", status: "sent", consultant: "Kasey Harman", type_name: "Monthly oversight", report_date: day(8), created_at: at(9), updated_at: at(8), sent_at: at(8, 11), user_id: "u1",
+        sections: punch, content: items(["p1", "Get a pruning bid for the two mesquites", "Kasey", 6, { approval: "Alex Verde" }], ["p2", "Swap the frost-damaged pots by the pool", "Stephanie", 1]) },
     ];
     const sends = [{ report_id: "r1", sent_by: "u1", sent_to: "jamie@example.com", sent_at: at(1, 15) }];
     let n = 0;
@@ -149,14 +157,24 @@
       E("u1", "c2", 3, 2, "s2", "approved", { qb: true }), E("u2", "c1", 4, 1, "s4", "approved", { qb: true }),
       E("u1", "c4", 9, 3, "s1", "approved", { qb: true }), E("u3", "c5", 10, 5, "s3", "approved", { qb: true }), E("u2", "c6", 12, 2, "s2", "approved", { qb: true }),
     ];
-    const me = { id: "u4", email: "demo@harmonyhorticulture.com", full_name: "Krista O'Malley", role: "admin", active: true };
+    // ?demo=kasey shows Kasey's view: no money on the dashboard
+    const PKEY = "hh-dash-demo-prefs";
+    const kasey = params.get("demo") === "kasey";
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(PKEY + (kasey ? "-k" : ""))) || {}; } catch (e) { /* private mode */ }
+    const me = kasey
+      ? { id: "u1", email: "demo@harmonyhorticulture.com", full_name: "Kasey Harman", role: "admin", active: true, show_finances: false, start_page: "dashboard", ...saved }
+      : { id: "u4", email: "demo@harmonyhorticulture.com", full_name: "Krista O'Malley", role: "admin", active: true, show_finances: true, start_page: "dashboard", ...saved };
     const finance = demoFinance(day);
     const AKEY = "hh-dash-demo-actions";
     const readA = () => { try { return JSON.parse(localStorage.getItem(AKEY)) || []; } catch (e) { return []; } };
     const writeA = (a) => { try { localStorage.setItem(AKEY, JSON.stringify(a)); } catch (e) { /* private mode */ } };
     return {
       async me() { return me; }, async signIn() {}, async signOut() {},
-      async load() { return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA() }; },
+      async load() { return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [] }; },
+      async savePrefs(showFinances, startPage) {
+        me.show_finances = showFinances; me.start_page = startPage;
+        try { localStorage.setItem(PKEY + (kasey ? "-k" : ""), JSON.stringify({ show_finances: showFinances, start_page: startPage })); } catch (e) { /* private mode */ }
+      },
       async act(row) { writeA([{ ...row, id: "a" + Date.now(), acted_at: new Date().toISOString() }, ...readA().filter((a) => a.todo_key !== row.todo_key)]); },
       async undo(key) { writeA(readA().filter((a) => a.todo_key !== key)); },
     };
@@ -533,6 +551,33 @@
     });
     feed.sort((a, b) => ts(b.at) - ts(a.at));
 
+    // Client work from each client's latest report: open items due in the
+    // next 7 days (or overdue), and items waiting on the owner's approval
+    const latest = {};
+    d.reports.forEach((r) => {
+      const k = r.client_id || r.client_name; if (!k) return;
+      const o = latest[k];
+      if (!o || String(r.report_date || "") > String(o.report_date || "") || (r.report_date === o.report_date && ts(r.updated_at) > ts(o.updated_at))) latest[k] = r;
+    });
+    const answered = new Set((d.approvals || []).map((a) => a.item_id));
+    const soon = isoDate(new Date(p.today.getTime() + 7 * DAY));
+    const dueSoon = [], waitingOwner = [];
+    Object.values(latest).forEach((r) => {
+      (r.sections || []).forEach((sec) => {
+        if (!["observations", "photos", "punchlist"].includes(sec.kind)) return;
+        (((r.content || {})[sec.key] || {}).items || []).forEach((it) => {
+          if ((it.status || "open") === "done") return;
+          const text = String(it.text || it.note || "").split("\n")[0].replace(/\*\*/g, "").trim();
+          if (!text) return;
+          const row = { r, it, text };
+          if (it.due && it.due <= soon) dueSoon.push(row);
+          if (it.approval === "yes" && !it.owner_decision && !answered.has(it.from || it.id)) waitingOwner.push(row);
+        });
+      });
+    });
+    dueSoon.sort((a, b) => String(a.it.due).localeCompare(String(b.it.due)));
+    att.dueSoon = dueSoon; att.waitingOwner = waitingOwner;
+
     return { p, att, week, pipe, assigned, feed: feed.slice(0, 25), amount, client, person };
   }
 
@@ -547,6 +592,10 @@
     const hour = new Date().getHours();
     const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
     const weekLabel = `Week of ${new Date(c.p.weekTs).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+    // Money on the dashboard is each person's choice (My dashboard, below).
+    // Off: the dashboard is just the work, and money is on #finances.
+    const fin = me.show_finances !== false;
+    const page = location.hash.replace("#", "");
 
     const ATT = [
       { k: "fresh", label: "New leads to call", sub: "Nobody has reached out yet", color: "pink", list: c.att.fresh,
@@ -555,13 +604,20 @@
         row: (l) => [leadName(l), `${STAGE[l.stage]} · last touched ${ago(l.updated_at)}`, leadLink(l.id)], all: "leads.html" + Q },
       { k: "noQb", label: "Won, not in QB", sub: "Tick Entered in QB once added", color: "green", list: c.att.noQb,
         row: (l) => [leadName(l), `Won ${l.won_at ? ago(l.won_at) : ""}`, leadLink(l.id)], all: "leads.html" + Q },
-      { k: "pending", label: "Hours to approve", sub: c.att.pending.length ? `${hrs(c.att.pending.reduce((t, e) => t + Number(e.hours || 0), 0))} · ${money(sum(c.att.pending))}` : "All caught up", color: "brown", list: c.att.pending,
+      { k: "dueSoon", label: "Items due this week", sub: c.att.dueSoon.length ? "From each client's latest report: due within 7 days or overdue" : "Nothing due in the next 7 days", color: "pink", list: c.att.dueSoon,
+        row: (x) => [`${x.r.client_name || "Client"}: ${x.text}`, `${x.it.due < isoDate(c.p.today) ? "Overdue · " : ""}due ${niceDate(x.it.due)}${x.it.assigned ? " · " + x.it.assigned : ""}`, reportLink(x.r)], all: "index.html" + Q, allLabel: "Open Reports" },
+      { k: "waitingOwner", label: "Waiting on the owner", sub: c.att.waitingOwner.length ? "Items the owner still has to approve" : "No approvals waiting", color: "brown", list: c.att.waitingOwner,
+        row: (x) => [`${x.r.client_name || "Client"}: ${x.text}`, x.it.approver ? `Approval: ${x.it.approver}` : "Approval needed", reportLink(x.r)], all: "index.html" + Q, allLabel: "Open Reports" },
+      { k: "pending", label: "Hours to approve", sub: c.att.pending.length ? `${hrs(c.att.pending.reduce((t, e) => t + Number(e.hours || 0), 0))}${fin ? " · " + money(sum(c.att.pending)) : ""}` : "All caught up", color: "brown", list: c.att.pending,
         row: (e) => [`${c.person[e.user_id] || "Someone"}: ${hrs(e.hours)}`, `${c.client[e.client_id] || e.property || ""} · ${niceDate(e.entry_date)}`, TT], all: TT, allLabel: "Approve in Time Tracker ↗" },
       { k: "toExport", label: "Ready for QuickBooks", sub: c.att.toExport.length ? `Approved, not exported · ${money(sum(c.att.toExport))}` : "Nothing waiting", color: "green", list: c.att.toExport,
         row: (e) => [`${c.client[e.client_id] || e.property || "Client"}: ${money(c.amount(e))}`, `${c.person[e.user_id] || ""} · ${hrs(e.hours)} · ${niceDate(e.entry_date)}`, TT], all: TT, allLabel: "Export in Time Tracker ↗" },
       { k: "drafts", label: "Reports not sent", sub: "Drafts and reports in review", color: "pink", list: c.att.drafts,
         row: (r) => [r.client_name || "Untitled report", `${r.status === "review" ? "In review" : "Draft"} · ${consultantName(r) || c.person[r.user_id] || ""} · ${ago(r.updated_at)}`, reportLink(r)], all: "index.html", allLabel: "Open Reports" },
-    ];
+    ].filter((a) => fin || a.k !== "toExport");
+    // Client work first, then leads, then time
+    const ORDER = ["dueSoon", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
+    ATT.sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
 
     const maxPipe = Math.max(1, ...c.pipe.filter((x) => OPEN.includes(x.k)).map((x) => x.n));
     const srcs = Object.entries(c.week.sources).sort((a, b) => b[1] - a[1]);
@@ -569,7 +625,7 @@
     const asg = Object.entries(c.assigned).sort((a, b) => (a[0] === "Not assigned") - (b[0] === "Not assigned") || b[1] - a[1]);
     const ICON = { lead: "●", form: "✎", report: "▤", time: "◷" };
 
-    $("#view").innerHTML = location.hash === "#forecast" ? forecastPage(cash) : `
+    $("#view").innerHTML = page === "forecast" ? forecastPage(cash) : page === "finances" ? financesPage(c, cash, sum) : `
       <div class="dash-head">
         <div><p class="eyebrow">${esc(new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }))}</p>
           <h1>${hello}${first ? ", " + esc(first) : ""}</h1></div>
@@ -577,11 +633,11 @@
           <a class="btn" href="leads.html${Q}#add">+ Add a lead</a>
           <a class="btn secondary" href="index.html#/new">New assessment</a>
           <a class="btn secondary" href="${esc(TT)}">Go to time</a>
-          <a class="btn secondary" href="${esc(TT.replace(/\/?$/, "/") + "#review")}">Export to QuickBooks</a>
+          ${fin ? `<a class="btn secondary" href="${esc(TT.replace(/\/?$/, "/") + "#review")}">Export to QuickBooks</a>` : `<a class="btn secondary" href="#finances">Finances</a>`}
         </div>
       </div>
 
-      ${cashSection(cash)}
+      ${fin ? cashSection(cash) : ""}
 
       <h2 class="dash-h">Needs attention</h2>
       <div class="att-grid">${ATT.map((a) => `
@@ -593,16 +649,14 @@
       </div>
 
       <h2 class="dash-h">${esc(weekLabel)} <span class="muted small">Monday to Sunday</span></h2>
-      <div class="week-grid">
+      <div class="week-grid ${fin ? "" : "no-money"}">
         <div class="card wk"><div class="wk-label">New leads</div><div class="wk-num">${c.week.newLeads}</div>
           <div class="bars">${srcs.length ? srcs.map(([k, n]) => `<div class="bar-row"><span>${esc(k)}</span><i style="--w:${(n / srcs[0][1]) * 100}%"></i><b>${n}</b></div>`).join("") : `<p class="muted small">None yet this week</p>`}</div></div>
         <div class="card wk"><div class="wk-label">Won</div><div class="wk-num">${c.week.wonWeek}</div>
           <p class="wk-sub">${plural(c.week.wonMonth, "lead")} won this month</p></div>
         <div class="card wk"><div class="wk-label">Hours logged</div><div class="wk-num">${hrs(c.week.hours).replace(" hrs", "")}<small> hrs</small></div>
           <div class="bars">${ppl.length ? ppl.map(([k, v]) => `<div class="bar-row"><span>${esc(k.split(" ")[0])}</span><i style="--w:${(v.hours / Math.max(ppl[0][1].hours, 0.01)) * 100}%"></i><b>${hrs(v.hours).replace(" hrs", "")}</b></div>`).join("") : `<p class="muted small">No hours yet this week</p>`}</div></div>
-        <div class="card wk money"><div class="wk-label">Billable</div><div class="wk-num">${money(c.week.billed)}</div>
-          <p class="wk-sub">${money(c.week.monthBilled)} this month · ${hrs(c.week.monthHours)}</p>
-          <p class="wk-note">At list rates, before QuickBooks</p></div>
+        ${fin ? billableCard(c) : ""}
         <div class="card wk"><div class="wk-label">Reports sent</div><div class="wk-num">${c.week.reportsSent}</div>
           <p class="wk-sub">${plural(c.att.drafts.length, "draft")} waiting</p></div>
       </div>
@@ -626,7 +680,8 @@
               <span class="feed-at">${esc(ago(f.at))}</span></li>`).join("") || `<li class="muted">Nothing yet.</li>`}
           </ul>
         </div>
-      </div>`;
+      </div>
+      ${prefsCard(me)}`;
 
     $$("[data-tip]").forEach((b) => (b.onclick = () => {
       const t = cash.tips[Number(b.dataset.tip)];
@@ -652,6 +707,62 @@
       const a = ATT.find((x) => x.k === b.dataset.att);
       openList(a);
     }));
+    const prefs = $("#prefsForm");
+    if (prefs) prefs.onchange = async () => {
+      const show = $("#prefFin").checked;
+      // Left on the default: keep it empty, so the apps open as before
+      const startPage = !me.start_page && $("#prefStart").value === "dashboard" ? null : $("#prefStart").value;
+      try {
+        await S.savePrefs(show, startPage);
+        me.show_finances = show; me.start_page = startPage;
+        toast("Saved. Only your own dashboard changes.");
+        await redraw();
+      } catch (e) {
+        toast(/set_my_dashboard|function/i.test(e.message) ? "Couldn't save yet: run supabase/17_my_dashboard.sql once in Supabase." : "Couldn't save that: " + e.message);
+      }
+    };
+  }
+
+  const billableCard = (c) => `<div class="card wk money"><div class="wk-label">Billable</div><div class="wk-num">${money(c.week.billed)}</div>
+          <p class="wk-sub">${money(c.week.monthBilled)} this month · ${hrs(c.week.monthHours)}</p>
+          <p class="wk-note">At list rates, before QuickBooks</p></div>`;
+
+  // Each person's own settings: money on the dashboard, and where the apps open
+  function prefsCard(me) {
+    const sp = me.start_page || "dashboard";
+    const opt = (v, label) => `<option value="${v}" ${sp === v ? "selected" : ""}>${label}</option>`;
+    return `<form class="card prefs" id="prefsForm" onsubmit="return false">
+      <h2 class="dash-h" style="margin-top:0">My dashboard <span class="muted small">Only changes it for you</span></h2>
+      <label class="pref-row"><input type="checkbox" id="prefFin" ${me.show_finances !== false ? "checked" : ""}>
+        <span><strong>Show money on my dashboard</strong><br><span class="small muted">Cash, money owed to us, what we owe and billable dollars. Off: they stay on the Finances page, one tap away.</span></span></label>
+      <label class="pref-row pref-start"><span><strong>When I open the apps, start on</strong></span>
+        <select id="prefStart">${opt("dashboard", "This dashboard")}${opt("home", "All apps")}${opt("reports", "Reports (the consultant view)")}</select></label>
+    </form>`;
+  }
+
+  // Finances: everything with dollars, on one page
+  function financesPage(c, cash, sum) {
+    const tt = TT.replace(/\/?$/, "/");
+    const link = (href, name, what) => `<a class="fin-link" href="${esc(href)}"><strong>${esc(name)}</strong><span>${esc(what)}</span></a>`;
+    return `<div class="dash-head"><div><p class="eyebrow">Money and financial reports</p><h1>Finances</h1></div>
+        <div class="dash-quick"><a class="btn secondary" href="#">Back to the dashboard</a></div></div>
+      ${cashSection(cash)}
+      <h2 class="dash-h">Billing <span class="muted small">From the Time Tracker</span></h2>
+      <div class="week-grid fin-grid">
+        ${billableCard(c)}
+        <div class="card wk"><div class="wk-label">Hours to approve</div><div class="wk-num">${c.att.pending.length}</div>
+          <p class="wk-sub">${hrs(c.att.pending.reduce((t, e) => t + Number(e.hours || 0), 0))} · ${money(sum(c.att.pending))}</p></div>
+        <div class="card wk money"><div class="wk-label">Ready for QuickBooks</div><div class="wk-num">${money(sum(c.att.toExport))}</div>
+          <p class="wk-sub">${c.att.toExport.length} ${c.att.toExport.length === 1 ? "entry" : "entries"} approved, not exported</p></div>
+      </div>
+      <h2 class="dash-h">Financial reports</h2>
+      <div class="fin-links">
+        ${link("#forecast", "Cash forecast", "What's coming in and going out over the next 13 weeks.")}
+        ${link("statements.html" + Q, "Statement check", "Check a vendor statement against QuickBooks before paying.")}
+        ${link(tt + "#review", "Time reports and QuickBooks files", "Everyone's time, Not billed yet, and the QuickBooks files.")}
+        ${link(tt + "#receipts", "Receipts", "The review queue and the receipts spreadsheets.")}
+        ${link(tt + "#mileage", "Mileage", "Everyone's drives, the rate and what's been paid.")}
+      </div>`;
   }
 
   const tipLi = (t, i) => `<li class="tip ${t.tone}"><button type="button" class="tip-btn" data-tip="${i}" ${t.list && t.list.length ? "" : "disabled"}>
@@ -990,17 +1101,18 @@
     $("#whoName").textContent = me.full_name || me.email;
     $("#whoRole").textContent = "Admin";
     $("#demoBanner").classList.toggle("hidden", !DEMO);
-    const q = DEMO ? "?demo" : "";
+    const q = DEMO ? (params.get("demo") === "kasey" ? "?demo=kasey" : "?demo") : "";
     $("#sideNav").innerHTML = `<a class="nav-link" href="home.html${q}">All apps</a>
       <a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a>
+      <a class="nav-link" data-page="finances" href="dashboard.html${q}#finances">Finances</a>
       <a class="nav-link nav-sub" data-page="forecast" href="dashboard.html${q}#forecast">Cash forecast</a>
+      <a class="nav-link nav-sub" href="statements.html${q}">Statement check</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
-      <a class="nav-link" href="statements.html${q}">Statement check</a>
       <a class="nav-link" href="flowers.html${q}">Flower and garden planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${esc(TT)}">Time Tracker</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a><a class="nav-link" data-page="forecast" href="dashboard.html${q}#forecast">Forecast</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="${esc(TT)}">Time</a><a class="nav-link" href="home.html${q}">All apps</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" data-page="" href="dashboard.html${q}#">Dashboard</a><a class="nav-link" data-page="finances" href="dashboard.html${q}#finances">Finances</a><a class="nav-link" href="leads.html${q}">Leads</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="${esc(TT)}">Time</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     markNav();
     const out = async () => { await S.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;
