@@ -101,6 +101,29 @@
   ];
   const categoryFor = (text) => { for (const [re, cat] of RULES) if (re.test(String(text || ""))) return cat; return "Maintenance"; };
 
-  window.HHSchedule = { categoryFor, CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
+  // Vendor estimate steps (Client programs > Vendor estimates). days: how
+  // long a card can sit at that step before it's flagged.
+  const EST_STAGES = [
+    { k: "needed", label: "Needed", tip: "Ask the vendor for an estimate", days: 3, next: "Asked the vendor" },
+    { k: "asked", label: "Asked", tip: "Waiting on the vendor", days: 7, next: "Estimate received" },
+    { k: "received", label: "Received", tip: "Send it to the consultant", days: 3, next: "Sent to the consultant" },
+    { k: "to_consultant", label: "With consultant", tip: "Consultant checks it", days: 3, next: "Sent to the client" },
+    { k: "to_client", label: "With client", tip: "Waiting on the client", days: 7, next: "Client approved" },
+    { k: "approved", label: "Approved", tip: "Get it on the vendor's schedule", days: 7, next: "Scheduled" },
+    { k: "scheduled", label: "Scheduled", tip: "Work is booked", days: 0, next: "Done" },
+  ];
+  const EST_CLOSED = [{ k: "done", label: "Done" }, { k: "declined", label: "Client declined" }, { k: "not_needed", label: "Not needed" }];
+  const estOpen = (e) => EST_STAGES.some((s) => s.k === e.stage);
+  const estSince = (e) => (e.stage_dates && e.stage_dates[e.stage]) || String(e.created_at || iso(new Date())).slice(0, 10);
+  const estDays = (e, today) => Math.max(0, Math.round((new Date(today) - new Date(estSince(e))) / 864e5));
+  // Sitting too long: past the step's days, or a scheduled date that has passed
+  function estLate(e, today) {
+    if (!estOpen(e)) return false;
+    if (e.stage === "scheduled") return !!(e.scheduled_for && e.scheduled_for < today);
+    const st = EST_STAGES.find((s) => s.k === e.stage);
+    return !!st.days && estDays(e, today) > st.days;
+  }
+
+  window.HHSchedule = { EST_STAGES, EST_CLOSED, estOpen, estDays, estLate, categoryFor, CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
     label: (k) => (BY[k] || BY.monthly).label };
 })();
