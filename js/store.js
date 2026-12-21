@@ -185,6 +185,7 @@
         return check(await sb.from("clients").insert({ name, properties, contact_name, contact_email }).select("*").single());
       },
       async updateClient(id, patch) { check(await sb.from("clients").update(patch).eq("id", id).select("id")); },
+      async setClientDrive(id, url) { const { error } = await sb.rpc("set_client_drive_folder", { cid: id, url: url || null }); if (error) throw error; },
       async addClients(list) {
         const rows = list.map(({ name, properties, contact_name = "", contact_email = "" }) => ({ name, properties, contact_name, contact_email }));
         const out = [];
@@ -581,6 +582,7 @@
       async listClients() { return clone(db.clients).sort((a, b) => a.name.localeCompare(b.name)); },
       async addClients(list) { const out = []; for (const c of list) out.push(await this.addClient(c)); return out; },
       async updateClient(id, patch) { if (!isAdmin()) throw new Error("You don't have permission to do that."); Object.assign(db.clients.find((c) => c.id === id), patch); save(); },
+      async setClientDrive(id, url) { const c = db.clients.find((x) => x.id === id); if (c) { c.drive_folder_url = url || null; save(); } },
       async addClient({ name, properties, contact_name = "", contact_email = "" }) {
         if (!isAdmin()) throw new Error("You don't have permission to do that.");
         if (db.clients.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new Error("That name is already used.");

@@ -149,6 +149,8 @@ When a report is sent, the app also saves it to the **1 HHC Clients** folder in 
 
 The property is left out of the names when it's the same as the client. The review page also has **Save to Drive**, for older reports or to save again after an edit, and **Open Drive folder**. Saving uses the same Google Apps Script Web app as SOPs (`integrations/sop-drive.gs`). After this change, paste the new script over the old one, then choose Deploy > Manage deployments > edit > New version.
 
+**Drive folder link on each client:** each client has a **Drive folder** link on Reports > Clients and on their Client programs page, and a report's **Open Drive folder** falls back to it. It fills in the first time one of the client's reports saves to Drive; admins can also tap **+ Drive link** (or **Edit**) and paste the folder's address. Needs `supabase/27_client_drive_folder.sql`, which also fills in the link from reports already saved.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).
