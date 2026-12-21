@@ -15,8 +15,8 @@
 // Deploy with "Verify JWT" off (the daily check has no user).
 // Secrets: the same GMAIL_APP_PASSWORD (and optional GMAIL_USER, APP_URL)
 // as send-report. Phone notifications also need VAPID_PUBLIC_KEY and
-// VAPID_PRIVATE_KEY (supabase/25_push_notifications.sql); without them
-// only the emails go.
+// VAPID_PRIVATE_KEY, as function secrets or in the database vault
+// (supabase/26_push_keys.sql); without them only the emails go.
 // =====================================================================
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -95,7 +95,13 @@ function row(t: any, today: string) {
 // Devices that are gone (unsubscribed, app deleted) are removed.
 // deno-lint-ignore no-explicit-any
 async function pushTo(admin: any, userId: string, msg: Record<string, unknown>, mailbox: string) {
-  const pub = Deno.env.get("VAPID_PUBLIC_KEY"), priv = Deno.env.get("VAPID_PRIVATE_KEY");
+  let pub = Deno.env.get("VAPID_PUBLIC_KEY"), priv = Deno.env.get("VAPID_PRIVATE_KEY");
+  if (!pub || !priv) {
+    // Or kept in the database vault (supabase/26_push_keys.sql)
+    const { data: k } = await admin.rpc("push_vapid_keys");
+    const row = Array.isArray(k) ? k[0] : k;
+    if (row) { pub = row.public_key; priv = row.private_key; }
+  }
   if (!pub || !priv) return 0;
   const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
   let sent = 0;
