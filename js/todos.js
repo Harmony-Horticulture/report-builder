@@ -79,7 +79,7 @@
     const people = [
       { id: "u1", full_name: "Kasey Harman", role: "admin" },
       { id: "u4", full_name: "Krista O'Malley", role: "admin" },
-      { id: "u2", full_name: "Robbie Diaz", role: "consultant" },
+      { id: "u2", full_name: "Robbie Stephens", role: "consultant" },
       { id: "u3", full_name: "Stephanie Lara", role: "technician" },
     ];
     const me = kasey ? { id: "u1", full_name: "Kasey Harman", role: "admin", active: true } : { id: "u4", full_name: "Krista O'Malley", role: "admin", active: true };
@@ -88,7 +88,8 @@
     const T = (i, o) => ({ id: "t" + i, notes: "", kind: "todo", client_id: null, link: "", due_date: null, done_at: null, done_by_name: "", created_at: new Date(Date.now() - i * 3600e3).toISOString(), ...o, assigned_name: name(o.assigned_to), created_by_name: name(o.created_by) });
     const KEY = "hh-todos-demo";
     const seed = () => [
-      T(1, { title: "Review the email proposal: Alexandro, inspect 2 large pines with brown patches", kind: "proposal", assigned_to: "u1", created_by: "u4", client_id: 1, due_date: today(), notes: "Robbie to inspect. $350 per site visit, $150 per hour (going up in 2027)." }),
+      T(1, { title: "Review the email proposal: Alexandro, an inspection of 2 large pine trees with brown patches", kind: "proposal", assigned_to: "u1", created_by: "u4", client_id: 1, due_date: today(),
+        email: window.HHProposal ? window.HHProposal.parse("Alexandro; Inspect 2 large pine trees with brown patches; Robbie; $350/ site visit; $150 per hour (increase in 2027)", people) : null }),
       T(2, { title: "Review the email proposal: homeowner assessment", kind: "proposal", assigned_to: "u1", created_by: "u4", due_date: today() }),
       T(3, { title: "Send Robbie's pine tree notes to Alexandro", assigned_to: "u2", created_by: "u1", client_id: 1, due_date: addDays(today(), 2) }),
       T(4, { title: "Order winter color for the Marigold courtyard pots", assigned_to: "u4", created_by: "u1", client_id: 2, due_date: addDays(today(), -1) }),
@@ -167,6 +168,7 @@
     window.addEventListener("hashchange", () => { fromHash(); render(); });
     render();
     if (location.hash === "#new") openTodo(null);
+    if (location.hash === "#propose") openProposal(null);
     // Keep it current while it's open
     if (!DEMO) setInterval(async () => { if (document.visibilityState === "visible" && !$("#modalRoot").innerHTML) { try { await reload(); render(); } catch (e) { /* try again next time */ } } }, 3 * 60 * 1000);
   }
@@ -203,7 +205,7 @@
         <div class="td-meta">${dueChip(t)}<span>${esc(who)}, ${esc(from)}</span>${cl ? `<span>${esc(cl)}</span>` : ""}${t.done_at ? `<span>Done ${esc(nice(t.done_at.slice(0, 10)))}${t.done_by_name ? " by " + esc(first(t.done_by_name)) : ""}</span>` : ""}${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">Open link ↗</a>` : ""}</div>
         ${t.notes ? `<div class="td-notes">${esc(t.notes)}</div>` : ""}
       </div>
-      <div class="td-tags">${t.kind === "proposal" ? `<span class="pg-tag pink">Proposal</span>` : ""}</div>
+      <div class="td-tags">${t.kind === "proposal" ? `<span class="pg-tag pink">Proposal</span>` : ""}${t.email ? `<span class="pg-tag green">Email ready</span>` : ""}</div>
     </div>`;
   }
 
@@ -215,21 +217,23 @@
     const empty = { mine: "Nothing on your list. Nice.", asked: "You haven't tagged anyone on an open to-do.", proposals: "No proposals waiting for review.", all: "No open to-dos." }[state.view];
     $("#view").innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Team</p><h1>To-do list</h1></div>
-        <button type="button" id="tdAdd">+ Add a to-do</button></div>
+        <div class="btn-row"><button type="button" class="secondary" id="tdPropose">Draft a proposal email</button><button type="button" id="tdAdd">+ Add a to-do</button></div></div>
       <p class="pg-intro muted">Add a to-do and tag whoever should do it. They get an email right away, and everyone gets a reminder each weekday at 7 AM for anything due, overdue or with no date. Use <b>Proposal to review</b> for a drafted proposal waiting on an OK.</p>
       <div class="td-bar"><div class="td-seg" role="group" aria-label="Which to-dos">${VIEWS.map(([k, l]) => `<button type="button" class="small ${state.view === k ? "" : "secondary"}" data-view="${k}" aria-pressed="${state.view === k}">${esc(l)} (${count(k)})</button>`).join("")}</div></div>
       ${list.length ? `<div class="td-list">${list.map(row).join("")}</div>` : `<div class="card pg-empty"><p>${esc(empty)}</p></div>`}
       ${done.length ? `<div class="td-done-toggle"><button type="button" class="secondary small" id="tdDone">${state.showDone ? "Hide" : "Show"} done in the last 30 days (${done.length})</button></div>
         ${state.showDone ? `<div class="td-list" style="margin-top:10px">${done.map(row).join("")}</div>` : ""}` : ""}`;
     $("#tdAdd").onclick = () => openTodo(null);
+    $("#tdPropose").onclick = () => openProposal(null);
     $$("[data-view]").forEach((b) => (b.onclick = () => { history.replaceState(null, "", "#" + b.dataset.view); state.view = b.dataset.view; render(); }));
     if ($("#tdDone")) $("#tdDone").onclick = () => { state.showDone = !state.showDone; render(); };
     $$(".td-row").forEach((r) => {
       const t = state.todos.find((x) => String(x.id) === r.dataset.id);
       $(".td-tick", r).onchange = (e) => tick(t, e.target.checked);
       const main = $(".td-main", r);
-      main.onclick = (e) => { if (!e.target.closest("a")) openTodo(t); };
-      main.onkeydown = (e) => { if (e.key === "Enter") openTodo(t); };
+      const open = () => (t.email ? openProposal(t) : openTodo(t));
+      main.onclick = (e) => { if (!e.target.closest("a")) open(); };
+      main.onkeydown = (e) => { if (e.key === "Enter") open(); };
     });
   }
 
@@ -312,6 +316,88 @@
           catch (err) { toast(`Saved, but the email to ${first(person.full_name)} didn't go. They'll see it in tomorrow's reminder.`, true); }
         } else toast(isNew ? "Added." : "Saved.");
       } catch (err) { btn.disabled = false; toast(friendly(err), true); }
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Draft a proposal email: type a short note, check the fields, and it
+  // goes on the list as a Proposal to review with the email ready to copy
+  // into Gmail. Wording and bolding: js/proposal-email.js
+  // ---------------------------------------------------------------------
+  function openProposal(t) {
+    const P = window.HHProposal;
+    const isNew = !t;
+    const editable = isNew || canEdit(t);
+    const reviewer = state.people.find((p) => /^kasey\b/i.test(p.full_name)) || state.people.find((p) => p.role === "admin") || {};
+    let f = { ...P.DEFAULTS, ...((t && t.email) || {}) };
+    const FIELDS = [
+      ["to", "Send to (email)", "email"], ["first", "First name", "text"],
+      ["service", "Your service (bold part)", "text", true], ["consultant", "Consultant", "text"],
+      ["siteFee", "Site visit minimum ($)", "number"], ["siteMinutes", "Minutes included", "number"],
+      ["rate", "Hourly rate ($)", "number"], ["newRate", "New hourly rate ($, blank for none)", "number"],
+      ["newRateDate", "New rate starts", "text"], ["estimate", "Estimate (for example $700-800)", "text"],
+      ["estimateBasis", "How the estimate adds up", "text", true],
+    ];
+    const root = $("#modalRoot");
+    root.innerHTML = `<div class="modal-back"><div class="modal wide td-form" role="dialog" aria-modal="true" aria-labelledby="tpH">
+      <h2 id="tpH">${isNew ? "Draft a proposal email" : "Proposal email"}</h2>
+      ${editable ? `<div class="field"><label for="tpNote">Quick note</label>
+        <textarea id="tpNote" rows="2" placeholder="Alexandro; Inspect 2 large pine trees with brown patches; Robbie; $350/ site visit; $150 per hour"></textarea>
+        <div class="btn-row" style="margin-top:6px"><button type="button" class="secondary small" id="tpFill">Fill in from the note</button></div></div>` : ""}
+      <div class="tp-grid">
+        <form id="tpForm" class="tp-fields">
+          ${FIELDS.map(([k, l, type, wide]) => `<div class="field ${wide ? "wide" : ""}"><label for="tp_${k}">${esc(l)}</label><input id="tp_${k}" data-k="${k}" type="${type}" value="${esc(f[k] == null ? "" : f[k])}" ${editable ? "" : "disabled"}></div>`).join("")}
+          ${isNew ? `<div class="field"><label for="tpWho">Who reviews it</label><select id="tpWho">${state.people.map((p) => `<option value="${esc(p.id)}" ${p.id === reviewer.id ? "selected" : ""}>${esc(p.full_name)}</option>`).join("")}</select></div>
+            <div class="field"><label for="tpDue">Review by</label><input id="tpDue" type="date" value="${esc(today())}"></div>` : ""}
+        </form>
+        <div class="tp-preview"><p class="small muted" style="margin:0 0 6px">Subject: <b>${esc(P.SUBJECT)}</b>. Attach the <b>2026 HH Fee Schedule</b> and <b>2026 HH Consulting Services</b> PDFs.</p><div id="tpPrev" class="tp-mail"></div></div>
+      </div>
+      <div class="btn-row">
+        ${editable ? `<button type="button" id="tpSave">${isNew ? "Add to Proposals to review" : "Save changes"}</button>` : ""}
+        <button type="button" class="secondary" id="tpCopy">Copy email</button>
+        <a class="btn secondary" id="tpGmail" target="_blank" rel="noopener">Open Gmail ↗</a>
+        ${!isNew && !t.done_at && canEdit(t) ? `<button type="button" class="secondary" id="tpDone">Approved, mark done</button>` : ""}
+        ${!isNew ? `<button type="button" class="secondary" id="tpDetails">To-do details</button>` : ""}
+        <button type="button" class="secondary" data-close>Close</button>
+      </div>
+    </div></div>`;
+    const read = () => { $$("[data-k]", root).forEach((i) => { f[i.dataset.k] = i.type === "number" ? (i.value === "" ? "" : Number(i.value)) : i.value.trim(); }); return f; };
+    const paint = () => { read(); $("#tpPrev").innerHTML = P.build(f).html; $("#tpGmail").href = P.gmailUrl(f); };
+    const fill = (vals) => { $$("[data-k]", root).forEach((i) => { i.value = vals[i.dataset.k] == null ? "" : vals[i.dataset.k]; }); paint(); };
+    paint();
+    $$("[data-k]", root).forEach((i) => (i.oninput = paint));
+    const close = () => { root.innerHTML = ""; if (location.hash === "#propose") history.replaceState(null, "", location.pathname + location.search); };
+    $(".modal-back", root).onclick = (e) => { if (e.target.classList.contains("modal-back")) close(); };
+    $$("[data-close]", root).forEach((b) => (b.onclick = close));
+    if ($("#tpFill")) $("#tpFill").onclick = () => { const note = $("#tpNote").value; if (!note.trim()) return; f = P.parse(note, state.people); fill(f); toast("Filled in. Check the estimate before you save."); };
+    $("#tpCopy").onclick = async () => { try { await P.copy(read()); toast("Copied. Paste it into the Gmail message."); } catch (e) { toast("Couldn't copy. Select the email and copy it instead.", true); } };
+    if ($("#tpDetails")) $("#tpDetails").onclick = () => openTodo(t);
+    if ($("#tpDone")) $("#tpDone").onclick = async () => { close(); await tick(t, true); };
+    if ($("#tpSave")) $("#tpSave").onclick = async () => {
+      read();
+      if (!f.first || !f.service) return toast("Add at least the first name and the service.", true);
+      const email = { ...f };
+      const btn = $("#tpSave"); btn.disabled = true;
+      try {
+        if (isNew) {
+          const who = $("#tpWho").value || null;
+          const person = state.people.find((p) => p.id === who);
+          const saved = await S.add({ title: `Review the email proposal: ${f.first}, ${f.service}`, kind: "proposal", assigned_to: who, assigned_name: person ? person.full_name : "",
+            due_date: $("#tpDue").value || null, email, notes: f.to ? `To: ${f.to}` : "", link: "", client_id: null, created_by_name: state.me.full_name || "" });
+          state.todos.unshift(saved);
+          close(); render();
+          if (who && who !== state.me.id) {
+            try { await S.tagged(saved.id); toast(`Added. ${first(person.full_name)} gets an email to review it.`); }
+            catch (e) { toast(`Added, but the email to ${first(person.full_name)} didn't go.`, true); }
+          } else toast("Added to Proposals to review.");
+        } else {
+          Object.assign(t, await S.update(t.id, { email, notes: f.to ? `To: ${f.to}` : t.notes }));
+          close(); render(); toast("Saved.");
+        }
+      } catch (e) {
+        btn.disabled = false;
+        toast(/email/.test(e.message || "") && /column|schema/.test(e.message || "") ? "Proposal emails aren't set up in Supabase yet. Run supabase/24_proposal_emails.sql." : friendly(e), true);
+      }
     };
   }
 
