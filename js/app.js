@@ -1599,7 +1599,7 @@
           <button class="secondary" id="docxBtn" type="button">Word</button>
           <button class="secondary" id="pdfBtn" type="button">PDF</button>
           ${S.mode === "live" && state.settings.sop_drive_url ? `<button class="secondary" id="driveBtn" type="button" title="${r.content._drive ? "Saved to Drive " + esc(R.niceDate(String(r.content._drive.saved_at).slice(0, 10))) : "Save the PDF and photos to the client's Drive folder"}">${r.content._drive ? "Drive ✓" : "Save to Drive"}</button>` : ""}
-          ${r.content._drive && r.content._drive.folder_url ? `<a class="btn secondary" href="${esc(r.content._drive.folder_url)}" target="_blank" rel="noopener">Open Drive folder ↗</a>` : ""}
+          ${driveFolderOf(r) ? `<a class="btn secondary" href="${esc(driveFolderOf(r))}" target="_blank" rel="noopener">Open Drive folder ↗</a>` : ""}
           ${sent ? `<button id="resendBtn" type="button" class="secondary">Send again</button>` : `<button id="sendBtn" type="button">Send</button>`}
         </div>
       </div>
@@ -1654,6 +1654,13 @@
     if ($("#unpolishBtn")) $("#unpolishBtn").onclick = () => undoPolish(r);
   }
 
+  // The client's Drive folder: from this report's last save, else the client
+  function driveFolderOf(r) {
+    if (r.content && r.content._drive && r.content._drive.folder_url) return r.content._drive.folder_url;
+    const c = (state.clients || []).find((x) => String(x.id) === String(r.client_id));
+    return (c && c.drive_folder_url) || "";
+  }
+
   // Save the report's PDF and photos into the client's folder in the HHC
   // Clients shared drive (integrations/sop-drive.gs, the same Web app as
   // SOPs). Runs after each send, and from Save to Drive on the review page.
@@ -1690,6 +1697,12 @@
       if (!out.ok) throw new Error(/Unknown|base|name/i.test(out.error || "") ? "The Drive script needs updating to save reports. See integrations/sop-drive.gs." : out.error);
       r.content._drive = { folder_url: out.folder_url, pdf_url: out.pdf_url, saved_at: new Date().toISOString() };
       await S.saveReport(r);
+      if (r.client_id && out.folder_url) {
+        const c = (state.clients || []).find((x) => String(x.id) === String(r.client_id));
+        if (!c || c.drive_folder_url !== out.folder_url) {
+          try { await S.setClientDrive(r.client_id, out.folder_url); if (c) c.drive_folder_url = out.folder_url; } catch (e) { console.warn("Client Drive link not saved", e); }
+        }
+      }
       toast(`Saved to Drive: ${out.folder_name}${out.photos_saved ? `, ${out.photos_saved} photo${out.photos_saved > 1 ? "s" : ""}` : ""}${out.photos_failed ? ` (${out.photos_failed} couldn't be copied)` : ""}`);
       return { ok: true };
     } catch (e) {
@@ -2170,16 +2183,34 @@
       <div class="card">
         <h2>All clients <span class="small muted">(${state.clients.length})</span></h2>
         <input id="clQuery" placeholder="Search clients" value="${esc(q)}" style="margin-bottom:10px">
+        <p class="small muted"><b>Drive folder</b> opens the client's folder in 1 HHC Clients. It fills in by itself the first time one of their reports saves to Drive, or tap <b>+ Drive link</b> and paste the folder's address.</p>
         <p class="small muted">Tick <b>NDA</b> for a client with a confidentiality agreement: their report photos never go in the marketing photo library, and their reports should always have an access code.</p>
-        <div class="rlist">${list.slice(0, 300).map((c) => `<div class="row"><div><div class="t">${esc(c.name)}${c.active === false ? ' <span class="small muted">(inactive)</span>' : ""}</div>
+        <div class="rlist">${list.slice(0, 300).map((c) => `<div class="row cl-row"><div><div class="t">${esc(c.name)}${c.active === false ? ' <span class="small muted">(inactive)</span>' : ""}</div>
           <div class="m">${esc([c.contact_name, c.contact_email].filter(Boolean).join(" · ") || "No contact yet")}</div></div>
-          <label class="check small" style="margin-left:auto"><input type="checkbox" data-nda="${esc(c.id)}" ${c.nda ? "checked" : ""}> NDA</label></div>`).join("") || `<p class="small muted">No clients match.</p>`}</div>
+          <span class="cl-acts">${c.drive_folder_url ? `<a class="btn secondary small" href="${esc(c.drive_folder_url)}" target="_blank" rel="noopener">Drive folder ↗</a>` : ""}<button type="button" class="secondary small" data-drive="${esc(c.id)}" title="${c.drive_folder_url ? "Change the Drive folder link" : "Paste the client's Drive folder link"}">${c.drive_folder_url ? "Edit" : "+ Drive link"}</button>
+          <label class="check small"><input type="checkbox" data-nda="${esc(c.id)}" ${c.nda ? "checked" : ""}> NDA</label></span></div>`).join("") || `<p class="small muted">No clients match.</p>`}</div>
         ${list.length > 300 ? `<p class="small muted">Showing the first 300. Search to narrow it down.</p>` : ""}
       </div>`;
     $$("[data-nda]").forEach((b) => (b.onchange = async () => {
       const c = state.clients.find((x) => String(x.id) === b.dataset.nda);
       try { await S.updateClient(c.id, { nda: b.checked }); c.nda = b.checked; toast(b.checked ? `${c.name} is NDA: their photos are kept out of the marketing library.` : `${c.name} is no longer NDA.`); }
       catch (e) { b.checked = !b.checked; fail(e); }
+    }));
+    $$("[data-drive]").forEach((b) => (b.onclick = () => {
+      const c = state.clients.find((x) => String(x.id) === b.dataset.drive);
+      const { m, close } = modal(`<h2>Drive folder for ${esc(c.name)}</h2>
+        <p class="small muted">Open the client's folder in Google Drive (1 HHC Clients), copy the address from the browser bar, and paste it here.</p>
+        <div class="field"><label for="dfUrl">Folder link</label><input id="dfUrl" type="url" placeholder="https://drive.google.com/drive/folders/…" value="${esc(c.drive_folder_url || "")}"></div>
+        <div class="btn-row" style="justify-content:flex-end">${c.drive_folder_url ? `<button class="secondary" data-clear style="margin-right:auto">Remove link</button>` : ""}<button class="secondary" data-no>Cancel</button><button data-yes>Save</button></div>`);
+      const put = async (url) => {
+        if (url && !/^https:\/\/drive\.google\.com\//.test(url)) { toast("Paste a Google Drive folder link (it starts with https://drive.google.com/).", true); return; }
+        try { await S.setClientDrive(c.id, url); c.drive_folder_url = url || null; close(); toast(url ? `Drive folder saved for ${c.name}.` : `Drive link removed for ${c.name}.`); await renderClients(); }
+        catch (e) { fail(e); }
+      };
+      $("[data-yes]", m).onclick = () => put($("#dfUrl", m).value.trim());
+      $("[data-no]", m).onclick = close;
+      const cl = $("[data-clear]", m); if (cl) cl.onclick = () => put("");
+      $("#dfUrl", m).focus();
     }));
     const qi = $("#clQuery");
     qi.oninput = () => { clearTimeout(state.clientQT); state.clientQT = setTimeout(async () => { state.clientQuery = qi.value; await renderClients(); const n = $("#clQuery"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };

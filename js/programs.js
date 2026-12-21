@@ -76,7 +76,7 @@
       async load() {
         const soft = (q) => q.then((r) => (r.error ? [] : r.data || []));
         const [clients, people, services, visits, reviews, serviceTypes, estRes, projects, remRes, opportunities, entries, receipts] = await Promise.all([
-          sb.from("clients").select("id, name, qb_name, active").order("name").then(ok),
+          sb.from("clients").select("*").order("name").then(ok),
           sb.from("profiles").select("id, full_name, email, role, active").then(ok),
           sb.from("client_services").select("*").order("name").then(ok),
           sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", since).then(ok),
@@ -395,7 +395,7 @@
     $("#view").innerHTML = `
       <p class="small"><a href="#clients">‹ All clients</a></p>
       <div class="page-head"><div><p class="eyebrow">Client program</p><h1>${esc(c.name)}</h1></div>
-        <div class="btn-row"><a class="btn secondary" href="#review=${esc(c.id)}">Annual review</a><button type="button" id="addSvc">+ Add a service</button></div></div>
+        <div class="btn-row">${c.drive_folder_url ? `<a class="btn secondary" href="${esc(c.drive_folder_url)}" target="_blank" rel="noopener">Drive folder ↗</a>` : ""}<a class="btn secondary" href="#review=${esc(c.id)}">Annual review</a><button type="button" id="addSvc">+ Add a service</button></div></div>
       ${list.length ? `<div class="pg-cards">${list.map((s) => svcCard(s)).join("")}</div>` : `<div class="card pg-empty"><p>No services yet. Tap <b>+ Add a service</b> for each thing we do here on a schedule: site visits, flower maintenance, EZ-FLO refills, tree pruning, holiday lights.</p></div>`}
       ${list.length ? `<h2 class="pg-h">The year at our rates <span class="muted small">${money0(year.reduce((a, b) => a + b, 0))} · ${hrs(hoursYear.reduce((a, b) => a + b, 0))}, plus materials and vendor work</span></h2>
       <div class="pg-year">${year.map((v, i) => `<div class="pg-mo" title="${H.MONTHS[i]}: ${money0(v)}, ${hrs(hoursYear[i])}"><i style="--h:${(v / max) * 100}%"></i><b>${v ? "$" + Math.round(v / 100) / 10 + "k" : ""}</b><span>${H.MONTHS[i]}</span></div>`).join("")}</div>` : ""}
