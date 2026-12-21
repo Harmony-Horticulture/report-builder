@@ -255,6 +255,14 @@
         urlCache.set(path, URL.createObjectURL(blob));
         return { id, path };
       },
+      // For Save to Drive: the sign-in token and short-lived links to photos
+      async token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ""; },
+      async photoLinks(paths) {
+        if (!paths.length) return {};
+        const { data, error } = await sb.storage.from("report-photos").createSignedUrls(paths, 3600);
+        if (error) throw new Error(error.message);
+        return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+      },
       async photoUrl(photo) {
         // A photo saved inside the report itself (test reports set up outside the app)
         if (photo && /^data:image\//.test(photo.dataUrl || "")) return photo.dataUrl;

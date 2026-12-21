@@ -140,6 +140,15 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 - **Phone notifications:** tap **Turn on notifications** on the home page, once per phone or computer (on iPhone, add Harmony to the home screen first). Being tagged then pops up a notification as well as the email. Needs `supabase/25_push_notifications.sql` and the `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` secrets on todo-reminders (the public key is also in `js/config.js`).
 - Setup (once): run `supabase/23_todos.sql`, then deploy `supabase/functions/todo-reminders` with **Verify JWT off** (it uses the same `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets as the other email functions).
 
+## Reports in each client's Google Drive folder
+
+When a report is sent, the app also saves it to the **1 HHC Clients** folder in the HHC Clients shared drive, inside the client's own folder. The folder is matched by name, and a new one is made if there isn't one:
+
+- `[Client] / Reports / Client - Property - Type - Date.pdf`
+- `[Client] / Photos / Date - Property - Type /` with every photo from the report
+
+The property is left out of the names when it's the same as the client. The review page also has **Save to Drive**, for older reports or to save again after an edit, and **Open Drive folder**. Saving uses the same Google Apps Script Web app as SOPs (`integrations/sop-drive.gs`). After this change, paste the new script over the old one, then choose Deploy > Manage deployments > edit > New version.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).
