@@ -105,6 +105,16 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 
 **Setting it up:** run `supabase/20_estimates_and_redo.sql` once in Supabase > SQL Editor. It adds the estimates table, the private estimate-files folder, the Redo Project report kind and the rule that puts report items on the board.
 
+## Sales and yearly reminders
+
+**Sales and reminders** (`programs.html#sales`, admins) keeps the work that comes back every year and the services each client doesn't have yet.
+
+- **Yearly reminders:** each reminder has a month, a service and an optional vendor. The starting list is tree pruning bids in March and winter pruning in November (Heartwood Tree Care), the summer flower change in March, the fall flower change in September, and holiday decor in October. This month's and next month's reminders list every client who had that work in the last 15 months (with the date, amount and vendor) or gets it as a service.
+- **Acting on a reminder:** **Get a bid** puts a card on the vendor estimates board, and **Not this year** marks the client skipped. Other clients can be offered the work from **Offer it to another client**. The dashboard shows **This month's reminders**.
+- **Opportunities:** a table of every client we work with against the services we offer: flowers, herb or vegetable garden, tree pruning, EZ-FLO nutrition, plant health, irrigation check and holiday decor. A ✓ means the client has it now or had it in the last 15 months. Tap an open box to mark it Offered, Booked or Not a fit. Each client's page lists what they **Could also use**.
+
+**Setting it up:** run `supabase/21_sales_reminders.sql` once in Supabase > SQL Editor.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).

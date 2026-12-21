@@ -93,3 +93,23 @@ a.card.es-proj:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.09); }
 .es-bar { height: 6px; background: var(--panel); border-radius: 4px; overflow: hidden; }
 .es-bar i { display: block; height: 100%; background: var(--green); }
 @media (max-width: 760px) { .es-board { grid-auto-columns: 78%; } }
+
+/* Sales and yearly reminders */
+.card.sl-rem { margin: 0 0 14px; }
+.sl-rem h2 { margin: 2px 0 2px; font-size: 1.1rem; }
+.sl-rem .eyebrow { margin: 0; }
+.sl-acts { text-align: right; white-space: nowrap; }
+.sl-acts .small { margin-left: 4px; }
+.sl-more { margin-top: 8px; }
+.sl-more summary { cursor: pointer; font-weight: 600; color: var(--green); font-size: 0.86rem; }
+.sl-later { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.pg-scroll { overflow-x: auto; }
+.sl-matrix th { font-size: 0.7rem; text-align: center; }
+.sl-matrix td { text-align: center; }
+.sl-matrix td:first-child, .sl-matrix th:first-child { text-align: left; white-space: nowrap; }
+.sl-has { color: var(--green); font-weight: 700; }
+button.sl-cell { all: unset; cursor: pointer; font-size: 0.72rem; font-weight: 600; padding: 3px 8px; border-radius: 12px; border: 1px dashed var(--line); color: var(--gray); }
+button.sl-cell.brown { background: #F3E9E2; color: var(--brown); border-color: transparent; }
+button.sl-cell.green { background: #E3F4EA; color: #006B31; border-color: transparent; }
+button.sl-cell.gray { background: var(--panel); border-color: transparent; }
+.sl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
