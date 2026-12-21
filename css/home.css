@@ -40,3 +40,9 @@ body.home { background: var(--panel); }
 .hm-fold summary h2::before { content: "▸ "; }
 .hm-fold[open] summary h2::before { content: "▾ "; }
 .hm-fold[open] summary > .hm-note { display: none; }
+/* Waiting on you (open to-dos tagged to me) */
+.hm-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; background: #FDE7F1; border-left: 4px solid var(--pink, #F065A5); border-radius: var(--radius); padding: 14px 18px; margin: 0 0 18px; text-decoration: none; color: var(--text); }
+.hm-waiting strong { color: var(--brown, #5F351B); }
+.hm-waiting span { font-size: 0.86rem; }
+.hm-waiting .hm-go { margin-left: auto; font-weight: 700; color: #A3125A; }
+.hm-count { display: inline-block; min-width: 20px; padding: 1px 7px; border-radius: 12px; background: var(--pink, #F065A5); color: #fff; font-size: 0.72rem; text-align: center; vertical-align: 2px; letter-spacing: 0; }

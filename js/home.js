@@ -92,7 +92,7 @@
     $("#whoName").textContent = user.full_name || user.email || "";
     $("#whoRole").textContent = ROLE_NAMES[role] || "Consultant";
     const tiles = (apps) => `<div class="hm-grid">${apps.map((a) => `
-          <a class="hm-tile" href="${esc(a.href)}">
+          <a class="hm-tile" href="${esc(a.href)}" data-app="${esc(a.icon)}">
             <span class="hm-icon">${ICONS[a.icon]}</span>
             <span class="hm-text"><strong>${esc(a.name)}</strong><span>${esc(a.what)}</span></span>
           </a>`).join("")}
@@ -175,7 +175,38 @@
       if (sp === "reports") { location.replace("index.html"); return; }
     }
     render(user);
+    waiting(user).catch(() => { /* the list still works without the count */ });
     $("#signOutBtn").onclick = async () => { if (sb) await sb.auth.signOut(); location.reload(); };
+  }
+  // ------------------------------------------------------------------
+  // Waiting on you: open to-dos and proposals tagged to this person. A
+  // strip at the top, a count on the To-do list tile, and the number on
+  // the phone's app icon (when the phone allows it).
+  // ------------------------------------------------------------------
+  async function waiting(user) {
+    if (user.role === "marketing") return;
+    let list;
+    const today = new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10);
+    if (DEMO) list = [{ kind: "proposal", due_date: today }, { kind: "proposal", due_date: today }, { kind: "todo", due_date: null }];
+    else {
+      const { data: s } = await sb.auth.getSession();
+      const res = await sb.from("todos").select("kind, due_date").is("done_at", null).eq("assigned_to", s.session.user.id);
+      if (res.error) return;
+      list = res.data || [];
+    }
+    try { if (navigator.setAppBadge) list.length ? navigator.setAppBadge(list.length) : navigator.clearAppBadge(); } catch (e) { /* not supported */ }
+    if (!list.length) return;
+    const props = list.filter((t) => t.kind === "proposal").length;
+    const late = list.filter((t) => t.due_date && t.due_date < today).length;
+    const dueToday = list.filter((t) => t.due_date === today).length;
+    const bits = [props && `${props} proposal${props > 1 ? "s" : ""} to review`, late && `${late} overdue`, dueToday && `${dueToday} due today`].filter(Boolean);
+    const tile = document.querySelector('[data-app="todo"] strong');
+    if (tile && !tile.querySelector(".hm-count")) tile.insertAdjacentHTML("beforeend", ` <span class="hm-count">${list.length}</span>`);
+    if (!document.querySelector(".hm-waiting")) {
+      $("#tiles").insertAdjacentHTML("afterbegin", `<a class="hm-waiting" href="todos.html${q}#mine">
+        <strong>Waiting on you: ${list.length} to-do${list.length > 1 ? "s" : ""}</strong>
+        <span>${esc(bits.join(" · ") || "Open your list")}</span><span class="hm-go">Open my to-dos →</span></a>`);
+    }
   }
   start();
 })();
