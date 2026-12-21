@@ -82,7 +82,7 @@
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const since = isoDate(new Date(Date.now() - 180 * DAY));
-        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals, programs, visits, estimates] = await Promise.all([
+        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals, programs, visits, estimates, reminders] = await Promise.all([
           soft(sb.from("leads").select("id, lead_date, created_at, updated_at, project_name, contact_name, company, email, phone, channel, stage, in_quickbooks, won_at, details")),
           soft(sb.from("lead_notes").select("lead_id, created_at, author_name, body, automatic").order("created_at", { ascending: false }).limit(60)),
           soft(sb.from("lead_intakes").select("lead_id, source, submitted_at").order("submitted_at", { ascending: false }).limit(30)),
@@ -98,8 +98,9 @@
           soft(sb.from("client_services").select("*").eq("active", true)),
           soft(sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", isoDate(new Date(Date.now() - 400 * DAY)))),
           soft(sb.from("vendor_estimates").select("id, client_id, title, vendor, stage, stage_dates, scheduled_for, created_at")),
+          soft(sb.from("yearly_reminders").select("id, title, month, vendor, active")),
         ]);
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals, programs, visits, estimates };
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals, programs, visits, estimates, reminders };
       },
       // Mark a cash to-do done or dismissed, or undo that
       async act(row) { ok(await sb.from("cash_todo_actions").upsert(row, { onConflict: "todo_key" })); },
@@ -184,7 +185,8 @@
           { id: "e1", client_id: "c2", title: "Replace the drip line to the courtyard pots", vendor: "Sprinkler World", stage: "asked", stage_dates: { asked: day(11) } },
           { id: "e2", client_id: "c4", title: "Low-voltage path lights", vendor: "Landscaper", stage: "to_client", stage_dates: { to_client: day(9) } },
         ];
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [], programs, visits, estimates };
+        const reminders = [{ id: "r1", title: "Holiday decor and lights", month: new Date().getMonth() + 1, vendor: "Landscaper", active: true }];
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [], programs, visits, estimates, reminders };
       },
       async savePrefs(showFinances, startPage) {
         me.show_finances = showFinances; me.start_page = startPage;
@@ -597,6 +599,8 @@
     att.visitsDue = HS ? (d.programs || []).map((s) => ({ s, d: HS.due(s, d.visits || [], isoDate(p.today)) }))
       .filter((x) => x.d.status === "overdue" || x.d.status === "week").sort((a, b) => a.d.next.localeCompare(b.d.next)) : [];
 
+    // Yearly reminders that start this month (Sales)
+    att.reminders = (d.reminders || []).filter((r) => r.active !== false && Number(r.month) === p.today.getMonth() + 1);
     // Vendor estimates sitting too long at a step
     att.estLate = HS && HS.estLate ? (d.estimates || []).filter((e) => HS.estLate(e, isoDate(p.today))).sort((a, b) => HS.estDays(b, isoDate(p.today)) - HS.estDays(a, isoDate(p.today))) : [];
     return { p, att, week, pipe, assigned, feed: feed.slice(0, 25), amount, client, person };
@@ -631,6 +635,8 @@
         row: (x) => [`${c.client[x.s.client_id] || "Client"}: ${x.s.name}`, `${x.d.status === "overdue" ? "Overdue · was due " : "Due "}${niceDate(x.d.next)} · ${x.s.assigned_to || "Not assigned"}`, "programs.html" + Q + "#client=" + encodeURIComponent(x.s.client_id)], all: "programs.html" + Q + "#due", allLabel: "Open Who's due" },
       { k: "estLate", label: "Estimates stuck", sub: c.att.estLate.length ? "Vendor estimates sitting too long at a step" : "Every estimate is moving", color: "pink", list: c.att.estLate,
         row: (e) => { const st = window.HHSchedule.EST_STAGES.find((x) => x.k === e.stage) || {}; return [`${c.client[e.client_id] || "Client"}: ${e.title}`, `${e.vendor} · ${e.stage === "scheduled" ? `scheduled ${niceDate(e.scheduled_for)}, date passed` : `${st.label || e.stage} ${window.HHSchedule.estDays(e, isoDate(c.p.today))} days`}`, "programs.html" + Q + "#estimates"]; }, all: "programs.html" + Q + "#estimates", allLabel: "Open the estimates board" },
+      { k: "reminders", label: "This month's reminders", sub: c.att.reminders.length ? "Yearly work to start on: bids, flower changes, decor" : "No yearly reminders this month", color: "brown", list: c.att.reminders,
+        row: (r) => [r.title, r.vendor || "Sales and reminders", "programs.html" + Q + "#sales"], all: "programs.html" + Q + "#sales", allLabel: "Open Sales and reminders" },
       { k: "waitingOwner", label: "Waiting on the owner", sub: c.att.waitingOwner.length ? "Items the owner still has to approve" : "No approvals waiting", color: "brown", list: c.att.waitingOwner,
         row: (x) => [`${x.r.client_name || "Client"}: ${x.text}`, x.it.approver ? `Approval: ${x.it.approver}` : "Approval needed", reportLink(x.r)], all: "index.html" + Q, allLabel: "Open Reports" },
       { k: "pending", label: "Hours to approve", sub: c.att.pending.length ? `${hrs(c.att.pending.reduce((t, e) => t + Number(e.hours || 0), 0))}${fin ? " · " + money(sum(c.att.pending)) : ""}` : "All caught up", color: "brown", list: c.att.pending,
@@ -641,7 +647,7 @@
         row: (r) => [r.client_name || "Untitled report", `${r.status === "review" ? "In review" : "Draft"} · ${consultantName(r) || c.person[r.user_id] || ""} · ${ago(r.updated_at)}`, reportLink(r)], all: "index.html", allLabel: "Open Reports" },
     ].filter((a) => fin || a.k !== "toExport");
     // Client work first, then leads, then time
-    const ORDER = ["visitsDue", "dueSoon", "estLate", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
+    const ORDER = ["visitsDue", "dueSoon", "estLate", "reminders", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
     ATT.sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
 
     const maxPipe = Math.max(1, ...c.pipe.filter((x) => OPEN.includes(x.k)).map((x) => x.n));

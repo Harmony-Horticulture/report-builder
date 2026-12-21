@@ -6,6 +6,7 @@
 //   #reviews        Annual Program Reviews (March to February)
 //   #estimates      Vendor estimates board, Needed to Scheduled
 //   #projects       Redo projects (Redo Project reports)
+//   #sales          Yearly reminders and opportunities
 // Tables: supabase/18_service_schedule.sql. Sample: programs.html?demo
 // The due-date math is in js/schedule.js (the dashboard uses it too).
 // =====================================================================
@@ -46,6 +47,7 @@
     const msg = (e && (e.message || String(e))) || "Something went wrong.";
     if (/client_services/.test(msg) && /does not exist|Could not find/.test(msg)) return "Client programs aren't set up in Supabase yet. Run supabase/18_service_schedule.sql.";
     if (/vendor_estimates|estimate-files/.test(msg) && /does not exist|Could not find|not found/i.test(msg)) return "Vendor estimates aren't set up in Supabase yet. Run supabase/20_estimates_and_redo.sql.";
+    if (/yearly_reminders|client_opportunities/.test(msg) && /does not exist|Could not find/i.test(msg)) return "Yearly reminders aren't set up in Supabase yet. Run supabase/21_sales_reminders.sql.";
     if (/client_reviews/.test(msg) && /does not exist|Could not find/.test(msg)) return "Annual reviews aren't set up in Supabase yet. Run supabase/19_annual_reviews.sql.";
     if (/row-level security|permission denied/i.test(msg)) return "You don't have permission to do that.";
     if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your connection and try again.";
@@ -73,7 +75,7 @@
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const soft = (q) => q.then((r) => (r.error ? [] : r.data || []));
-        const [clients, people, services, visits, reviews, serviceTypes, estRes, projects] = await Promise.all([
+        const [clients, people, services, visits, reviews, serviceTypes, estRes, projects, remRes, opportunities, entries, receipts] = await Promise.all([
           sb.from("clients").select("id, name, qb_name, active").order("name").then(ok),
           sb.from("profiles").select("id, full_name, email, role, active").then(ok),
           sb.from("client_services").select("*").order("name").then(ok),
@@ -82,9 +84,14 @@
           soft(sb.from("service_types").select("id, name, rate, billable")),
           sb.from("vendor_estimates").select("*").then((r) => r),
           soft(sb.from("reports").select("id, client_id, client_name, property, report_date, status, type_name, sections, content").eq("type_name", "Redo Project")),
+          sb.from("yearly_reminders").select("*").then((r) => r),
+          soft(sb.from("client_opportunities").select("*")),
+          soft(sb.from("time_entries").select("client_id, entry_date, hours, service_type_id, description").gte("entry_date", H.addDays(today, -460))),
+          soft(sb.from("receipts").select("client_id, vendor, amount, purchase_date, notes").is("duplicate_of", null).gte("purchase_date", H.addDays(today, -460))),
         ]);
         const estimatesMissing = !!estRes.error;
-        return { clients, people, services, visits, reviews, serviceTypes, estimates: estRes.data || [], estimatesMissing, projects };
+        return { clients, people, services, visits, reviews, serviceTypes, estimates: estRes.data || [], estimatesMissing, projects,
+          reminders: remRes.data || [], salesMissing: !!remRes.error, opportunities, activity: { entries, receipts } };
       },
       // One client's program year: time (with materials) and billable receipts
       async clientYear(clientId, from, to) {
@@ -106,6 +113,10 @@
         ok(await sb.from("vendor_estimates").upsert({ ...row, updated_at: new Date().toISOString(), updated_by_name: by }));
       },
       async removeEstimate(id) { ok(await sb.from("vendor_estimates").delete().eq("id", id)); },
+      async saveReminder(r, by) { ok(await sb.from("yearly_reminders").upsert({ id: r.id, title: r.title, month: r.month, offering: r.offering, vendor: r.vendor, notes: r.notes, active: r.active !== false, updated_at: new Date().toISOString(), updated_by_name: by })); },
+      async removeReminder(id) { ok(await sb.from("yearly_reminders").delete().eq("id", id)); },
+      async saveOpp(o, by) { ok(await sb.from("client_opportunities").upsert({ id: o.id, client_id: o.client_id, key: o.key, year: o.year || 0, status: o.status, notes: o.notes || "", updated_at: new Date().toISOString(), updated_by_name: by })); },
+      async removeOpp(id) { ok(await sb.from("client_opportunities").delete().eq("id", id)); },
       async uploadEstimateFile(id, file) {
         const ext = (String(file.name).match(/\.(\w+)$/) || [, "pdf"])[1].toLowerCase();
         const path = `${id}/${Date.now()}.${ext}`;
@@ -151,6 +162,18 @@
       E(5, "Gravel top-up at the entry", "Landscaper", "scheduled", 4, { amount: 1450, sched: H.addDays(today, 6) }),
       E(6, "Herb garden boxes", "Landscaper", "done", 20, { amount: 780 }),
     ];
+    const mo = (n) => ((Number(today.slice(5, 7)) - 1 + n) % 12) + 1;
+    if (!db.reminders) db.reminders = [
+      { id: uid(), title: "Holiday decor and lights", month: mo(0), offering: "decor", vendor: "Landscaper", notes: "Book lights and decor for the install.", active: true },
+      { id: uid(), title: "Winter pruning", month: mo(1), offering: "trees", vendor: "Heartwood Tree Care", notes: "Brittany at Heartwood.", active: true },
+      { id: uid(), title: "Ask for tree pruning bids", month: 3, offering: "trees", vendor: "Heartwood Tree Care", notes: "Last spring's pruning was billed in late April.", active: true },
+      { id: uid(), title: "Fall flower change", month: 9, offering: "flowers", vendor: "", notes: "Plant in October.", active: true },
+    ];
+    const activity = {
+      entries: [{ client_id: 1, entry_date: day(40), hours: 2, service_type_id: "t2", description: "Flower change" }, { client_id: 3, entry_date: day(120), hours: 1, service_type_id: "t3", description: "Irrigation check, drip repair" }],
+      receipts: [{ client_id: 2, vendor: "Heartwood Tree Care", amount: 1122.95, purchase_date: day(240), notes: "Tree pruning" }, { client_id: 1, vendor: "Heartwood Tree Care", amount: 860, purchase_date: day(390), notes: "Winter pruning" },
+        { client_id: 6, vendor: "Landscaper", amount: 1450, purchase_date: day(380), notes: "Holiday lights" }, { client_id: 4, vendor: "Christmas Decor", amount: 2100, purchase_date: day(370), notes: "Holiday decor" }],
+    };
     const pic = (t) => ({ id: uid(), text: t });
     const PI = (text, o) => ({ id: uid(), photo: null, text, note: "", tier: o.tier || "p2", assigned: o.who || "", due: o.due ? H.addDays(today, o.due) : "", date: day(o.seen || 6), status: o.st || "open", bill: o.bill || "billable", est_vendor: o.vendor || "" });
     const projects = [{ id: "p1", client_id: 2, client_name: "Palo Verde Estate", property: "Front entry", report_date: day(6), status: "draft", type_name: "Redo Project",
@@ -166,7 +189,7 @@
     return {
       async me() { return { id: "u1", full_name: "Kasey Demo", role: "admin", active: true }; },
       async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
-      async load() { return { clients, people, services: clone(db.services), visits, reviews: clone(db.reviews || []), serviceTypes, estimates: clone(db.estimates), projects }; },
+      async load() { return { clients, people, services: clone(db.services), visits, reviews: clone(db.reviews || []), serviceTypes, estimates: clone(db.estimates), projects, reminders: clone(db.reminders), opportunities: clone(db.opps || []), activity }; },
       async clientYear(clientId) {
         const e = (d, hours, st, mats) => ({ entry_date: day(d), hours, service_type_id: st, description: "", site_minimum_amount: null, entry_materials: mats || [] });
         if (String(clientId) !== "1") return { entries: [e(40, 2, "t1"), e(90, 1.5, "t1")], receipts: [] };
@@ -178,13 +201,17 @@
       async remove(id) { db.services = db.services.filter((x) => x.id !== id); save(); },
       async saveEstimate(e) { const i = db.estimates.findIndex((x) => x.id === e.id); if (i >= 0) db.estimates[i] = clone(e); else db.estimates.push(clone(e)); save(); },
       async removeEstimate(id) { db.estimates = db.estimates.filter((x) => x.id !== id); save(); },
+      async saveReminder(r) { db.reminders = db.reminders.filter((x) => x.id !== r.id).concat([clone(r)]); save(); },
+      async removeReminder(id) { db.reminders = db.reminders.filter((x) => x.id !== id); save(); },
+      async saveOpp(o) { db.opps = (db.opps || []).filter((x) => x.id !== o.id).concat([clone(o)]); save(); },
+      async removeOpp(id) { db.opps = (db.opps || []).filter((x) => x.id !== id); save(); },
       async uploadEstimateFile(id, file) { return { path: "demo/" + file.name }; },
       async estimateFileUrl() { return "about:blank"; },
     };
   }
 
   const S = DEMO ? demoStore() : liveStore();
-  const state = { me: null, clients: [], people: [], services: [], visits: [], reviews: [], serviceTypes: [], estimates: [], projects: [], who: sessionStorage.getItem("hh-programs-who") || "" };
+  const state = { me: null, clients: [], people: [], services: [], visits: [], reviews: [], serviceTypes: [], estimates: [], projects: [], reminders: [], opportunities: [], activity: { entries: [], receipts: [] }, who: sessionStorage.getItem("hh-programs-who") || "" };
   const myName = () => (state.me && (state.me.full_name || state.me.email)) || "";
   const clientName = (id) => (state.clients.find((c) => String(c.id) === String(id)) || {}).name || "Client";
   const q = DEMO ? "?demo" : "";
@@ -241,6 +268,7 @@
       <a class="nav-link nav-sub" data-page="reviews" href="programs.html${q}#reviews">Annual reviews</a>
       <a class="nav-link" data-page="estimates" href="programs.html${q}#estimates">Vendor estimates</a>
       <a class="nav-link nav-sub" data-page="projects" href="programs.html${q}#projects">Redo projects</a>
+      <a class="nav-link" data-page="sales" href="programs.html${q}#sales">Sales and reminders</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link" href="flowers.html${q}">Flower and garden planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
@@ -257,7 +285,7 @@
   function route() {
     window.scrollTo(0, 0);
     const h = location.hash;
-    const page = /^#client=/.test(h) || h === "#clients" ? "clients" : /^#review/.test(h) ? "reviews" : h === "#estimates" ? "estimates" : h === "#projects" ? "projects" : "due";
+    const page = /^#client=/.test(h) || h === "#clients" ? "clients" : /^#review/.test(h) ? "reviews" : h === "#estimates" ? "estimates" : h === "#projects" ? "projects" : h === "#sales" ? "sales" : "due";
     $$("[data-page]").forEach((a) => a.classList.toggle("active", a.dataset.page === page));
     const m = h.match(/^#client=([\w-]+)/);
     if (m) return renderClient(m[1]);
@@ -266,6 +294,7 @@
     if (h === "#reviews") return renderReviews();
     if (h === "#estimates") return renderEstimates();
     if (h === "#projects") return renderProjects();
+    if (h === "#sales") return renderSales();
     if (h === "#clients") return renderClients();
     return renderDue();
   }
@@ -370,6 +399,7 @@
       ${list.length ? `<div class="pg-cards">${list.map((s) => svcCard(s)).join("")}</div>` : `<div class="card pg-empty"><p>No services yet. Tap <b>+ Add a service</b> for each thing we do here on a schedule: site visits, flower maintenance, EZ-FLO refills, tree pruning, holiday lights.</p></div>`}
       ${list.length ? `<h2 class="pg-h">The year at our rates <span class="muted small">${money0(year.reduce((a, b) => a + b, 0))} · ${hrs(hoursYear.reduce((a, b) => a + b, 0))}, plus materials and vendor work</span></h2>
       <div class="pg-year">${year.map((v, i) => `<div class="pg-mo" title="${H.MONTHS[i]}: ${money0(v)}, ${hrs(hoursYear[i])}"><i style="--h:${(v / max) * 100}%"></i><b>${v ? "$" + Math.round(v / 100) / 10 + "k" : ""}</b><span>${H.MONTHS[i]}</span></div>`).join("")}</div>` : ""}
+      ${couldAlso(c)}
       ${ests.length ? `<h2 class="pg-h">Vendor estimates <a class="small" href="#estimates">Open the board</a></h2><div class="es-row">${ests.map(estCard).join("")}</div>` : ""}`;
     bindEstCards();
     $("#addSvc").onclick = () => openService({ id: uid(), client_id: c.id, name: "", category: "Maintenance", assigned_to: "", user_id: null, cadence: "monthly", months: null, hours_per_visit: null, summer_hours: null, rate: null, next_date: null, start_date: null, end_date: null, billable: true, vendor: "", notes: "", active: true }, true);
@@ -614,6 +644,164 @@
             ${ests.length ? `<span><b>Vendor estimates</b>${ests.map((e) => `${esc(e.vendor)}: ${esc(stageOf(e.stage).label)}`).join(", ")}</span>` : ""}
           </div></a>`;
       }).join("")}</div>` : `<div class="card pg-empty"><p>No redo projects yet. In Reports, start a new report, add the items and pick <b>Redo Project</b> as the kind of report.</p></div>`}`;
+  }
+
+  // =====================================================================
+  // Sales: yearly reminders and opportunities
+  //   #sales     This month's and next month's yearly reminders (with what
+  //              each client had last year and a Get a bid button), and
+  //              the services each client doesn't have yet
+  // Tables: supabase/21_sales_reminders.sql. Offerings: js/schedule.js.
+  // =====================================================================
+  const OFF = H.OFFERINGS;
+  const offLabel = (k) => (OFF.find((o) => o.k === k) || { label: k }).label;
+  const thisYear = Number(today.slice(0, 4));
+  const thisMonth = Number(today.slice(5, 7));
+  // Last 15 months of work per client per offering, from time and receipts
+  function pastWork() {
+    if (state._past) return state._past;
+    const st = Object.fromEntries((state.serviceTypes || []).map((t) => [String(t.id), t]));
+    const out = {};
+    const add = (client, off, date, amount, what) => {
+      if (!client || !off) return;
+      const k = `${client}|${off}`;
+      const o = (out[k] = out[k] || { last: "", amount: 0, what: new Set() });
+      if (String(date) > o.last) o.last = String(date).slice(0, 10);
+      o.amount += Number(amount || 0);
+      if (what) o.what.add(what);
+    };
+    for (const e of state.activity.entries || []) {
+      const t = st[String(e.service_type_id)] || {};
+      add(e.client_id, H.offeringFor(`${t.name || ""} ${e.description || ""}`), e.entry_date, Number(e.hours || 0) * Number(t.rate || 0), t.name);
+    }
+    for (const r of state.activity.receipts || []) add(r.client_id, H.offeringFor(`${r.vendor || ""} ${r.notes || ""}`), r.purchase_date, r.amount, r.vendor);
+    return (state._past = out);
+  }
+  // Does the client already get this offering (an active service, or work in the last 15 months)?
+  function hasOffering(clientId, k) {
+    const svc = state.services.some((s) => String(s.client_id) === String(clientId) && s.active !== false && H.offeringFor(`${s.name} ${s.category} ${s.vendor}`) === k);
+    return svc || !!pastWork()[`${clientId}|${k}`];
+  }
+  const oppOf = (clientId, key, year = 0) => state.opportunities.find((o) => String(o.client_id) === String(clientId) && o.key === key && Number(o.year || 0) === year);
+  // Clients we work with: anyone with services or time in the last 15 months
+  function programClients() {
+    const ids = new Set(state.services.filter((s) => s.active !== false).map((s) => String(s.client_id)));
+    for (const e of state.activity.entries || []) if (e.client_id) ids.add(String(e.client_id));
+    return state.clients.filter((c) => ids.has(String(c.id)) && c.active !== false && !/^admin\b/i.test(c.name)).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const OPP = { pitched: ["Offered", "brown"], booked: ["Booked", "green"], not_fit: ["Not a fit", "gray"], skipped: ["Not this year", "gray"] };
+
+  function renderSales() {
+    const months = [thisMonth, (thisMonth % 12) + 1];
+    const rems = state.reminders.filter((r) => r.active !== false).sort((a, b) => ((a.month - thisMonth + 12) % 12) - ((b.month - thisMonth + 12) % 12) || a.title.localeCompare(b.title));
+    const soon = rems.filter((r) => months.includes(Number(r.month)));
+    const later = rems.filter((r) => !months.includes(Number(r.month)));
+    const clients = programClients();
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Office</p><h1>Sales and yearly reminders</h1></div>
+        <div class="btn-row"><button type="button" id="addRem">+ Add a reminder</button></div></div>
+      <p class="pg-intro muted">Work that comes back every year, in the month to start on it, with what each client had last year. <b>Get a bid</b> puts it on the <a href="#estimates">vendor estimates board</a>. Below that, the services each client doesn't have yet.</p>
+      ${state.salesMissing ? `<div class="notice pg-notice">Yearly reminders aren't set up in Supabase yet. Run <code>supabase/21_sales_reminders.sql</code>.</div>` : ""}
+      ${soon.length ? soon.map((r) => remCard(r, clients)).join("") : `<div class="card pg-empty"><p>Nothing due this month or next.</p></div>`}
+      ${later.length ? `<h2 class="pg-h">Later in the year</h2><div class="sl-later">${later.map((r) => `<button type="button" class="es-card" data-rem="${esc(r.id)}"><strong>${esc(r.title)}</strong><span class="es-meta">${esc(H.MONTHS[r.month - 1])}${r.vendor ? " · " + esc(r.vendor) : ""}</span></button>`).join("")}</div>` : ""}
+      <h2 class="pg-h">Opportunities <span class="muted small">What each client doesn't have from us yet</span></h2>
+      ${clients.length ? `<div class="pg-scroll"><table class="pg-table sl-matrix"><thead><tr><th>Client</th>${OFF.map((o) => `<th title="${esc(o.label)}">${esc(o.short)}</th>`).join("")}</tr></thead><tbody>
+        ${clients.map((c) => `<tr><td><a href="#client=${esc(c.id)}">${esc(c.name)}</a></td>${OFF.map((o) => oppCell(c, o)).join("")}</tr>`).join("")}
+      </tbody></table></div>
+      <p class="small muted">✓ they get it now or had it in the last 15 months. Tap an open box to mark it Offered, Booked or Not a fit.</p>` : `<p class="muted">No clients with services yet.</p>`}`;
+    $("#addRem").onclick = () => openReminder({ id: uid(), title: "", month: thisMonth, offering: "trees", vendor: "", notes: "", active: true }, true);
+    $$("[data-rem]").forEach((b) => (b.onclick = () => openReminder(clone(state.reminders.find((r) => r.id === b.dataset.rem)))));
+    bindSales();
+  }
+
+  function oppCell(c, o) {
+    if (hasOffering(c.id, o.k)) return `<td class="sl-has" title="${esc(o.label)}: they have it">✓</td>`;
+    const op = oppOf(c.id, o.k);
+    const [label, tone] = op ? OPP[op.status] : ["Open", ""];
+    return `<td><button type="button" class="sl-cell ${tone}" data-opp="${esc(c.id)}|${esc(o.k)}|0" title="${esc(o.label)}">${esc(label)}</button></td>`;
+  }
+
+  // One reminder: the clients it fits, with last year's work
+  function remCard(r, clients) {
+    const fits = clients.filter((c) => hasOffering(c.id, r.offering) || oppOf(c.id, `reminder:${r.id}`, thisYear));
+    const others = clients.filter((c) => !fits.includes(c));
+    const row = (c) => {
+      const p = pastWork()[`${c.id}|${r.offering}`];
+      const op = oppOf(c.id, `reminder:${r.id}`, thisYear);
+      const est = state.estimates.find((e) => String(e.client_id) === String(c.id) && e.title === `${r.title} (${thisYear})`);
+      return `<tr><td><a href="#client=${esc(c.id)}">${esc(c.name)}</a></td>
+        <td>${p ? `${esc(nice(p.last))} · ${money0(p.amount)}${p.what.size ? ` · ${esc([...p.what].slice(0, 2).join(", "))}` : ""}` : `<span class="muted">Nothing last year</span>`}</td>
+        <td class="sl-acts">${est ? `<a class="pg-tag green" href="#estimates">Estimate: ${esc(H.EST_STAGES.concat(H.EST_CLOSED).find((s) => s.k === est.stage).label)}</a>`
+          : op ? `<span class="pg-tag ${OPP[op.status][1]}">${esc(OPP[op.status][0])}</span> <button type="button" class="ghost small" data-undo="${esc(op.id)}">Undo</button>`
+          : `${r.vendor ? `<button type="button" class="small" data-bid="${esc(r.id)}|${esc(c.id)}">Get a bid</button>` : `<button type="button" class="small" data-mark="${esc(c.id)}|reminder:${esc(r.id)}|${thisYear}|pitched">Offered</button>`}
+             <button type="button" class="ghost small" data-mark="${esc(c.id)}|reminder:${esc(r.id)}|${thisYear}|skipped">Not this year</button>`}</td></tr>`;
+    };
+    return `<div class="card sl-rem">
+      <div class="pg-card-head"><div><p class="eyebrow">${esc(H.MONTHS[r.month - 1])}${Number(r.month) === thisMonth ? " · this month" : " · next month"}</p><h2>${esc(r.title)}</h2>
+        <p class="small muted">${esc([offLabel(r.offering), r.vendor].filter(Boolean).join(" · "))}${r.notes ? ` · ${esc(r.notes)}` : ""}</p></div>
+        <button type="button" class="ghost small" data-rem="${esc(r.id)}">Edit</button></div>
+      ${fits.length ? `<table class="pg-table"><thead><tr><th>Client</th><th>Last 15 months</th><th></th></tr></thead><tbody>${fits.map(row).join("")}</tbody></table>` : `<p class="small muted">No client had this in the last 15 months.</p>`}
+      ${others.length ? `<details class="sl-more"><summary>Offer it to another client (${others.length})</summary><table class="pg-table"><tbody>${others.map(row).join("")}</tbody></table></details>` : ""}
+    </div>`;
+  }
+
+  function bindSales() {
+    $$("[data-mark]").forEach((b) => (b.onclick = () => { const [cid, key, year, status] = b.dataset.mark.split("|"); setOpp(cid, key, Number(year), status); }));
+    $$("[data-undo]").forEach((b) => (b.onclick = async () => { try { await S.removeOpp(b.dataset.undo); state.opportunities = state.opportunities.filter((o) => o.id !== b.dataset.undo); route(); } catch (e) { fail(e); } }));
+    $$("[data-opp]").forEach((b) => (b.onclick = () => {
+      const [cid, key] = b.dataset.opp.split("|");
+      const cur = oppOf(cid, key);
+      const order = [null, "pitched", "booked", "not_fit"];
+      const next = order[(order.indexOf(cur ? cur.status : null) + 1) % order.length];
+      if (!next) { S.removeOpp(cur.id).then(() => { state.opportunities = state.opportunities.filter((o) => o.id !== cur.id); route(); }, fail); return; }
+      setOpp(cid, key, 0, next);
+    }));
+    $$("[data-bid]").forEach((b) => (b.onclick = async () => {
+      const [rid, cid] = b.dataset.bid.split("|");
+      const r = state.reminders.find((x) => x.id === rid);
+      const e = { id: uid(), client_id: Number(cid) || cid, report_id: null, title: `${r.title} (${thisYear})`, vendor: r.vendor, stage: "needed", stage_dates: { needed: today }, amount: null, billing: "billable", consultant: myName(), scheduled_for: null, notes: r.notes || "" };
+      try { await S.saveEstimate(e, myName()); state.estimates.push(e); await setOpp(cid, `reminder:${rid}`, thisYear, "pitched", true); toast(`On the estimates board under Needed.`); route(); } catch (err) { fail(err); }
+    }));
+  }
+
+  async function setOpp(clientId, key, year, status, quiet) {
+    const cur = oppOf(clientId, key, year);
+    const o = { ...(cur || { id: uid(), client_id: Number(clientId) || clientId, key, year, notes: "" }), status };
+    try {
+      await S.saveOpp(o, myName());
+      state.opportunities = state.opportunities.filter((x) => x.id !== o.id).concat([o]);
+      if (!quiet) route();
+    } catch (e) { fail(e); }
+  }
+
+  function openReminder(r, isNew) {
+    const v = (x) => (x == null ? "" : esc(x));
+    const { m, close } = modal(`
+      <h2>${isNew ? "Add a yearly reminder" : "Change this reminder"}</h2>
+      <div class="grid2">
+        <div class="field"><label for="rTitle">What to do</label><input id="rTitle" value="${v(r.title)}" placeholder="Ask for tree pruning bids"></div>
+        <div class="field"><label for="rMonth">Month to start on it</label><select id="rMonth">${H.MONTHS.map((mo, i) => `<option value="${i + 1}" ${i + 1 === Number(r.month) ? "selected" : ""}>${mo}</option>`).join("")}</select></div>
+        <div class="field"><label for="rOff">Service</label><select id="rOff">${OFF.map((o) => `<option value="${o.k}" ${o.k === r.offering ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>
+        <div class="field"><label for="rVendor">Vendor <span class="muted">(adds a Get a bid button)</span></label><input id="rVendor" value="${v(r.vendor)}"></div>
+      </div>
+      <div class="field"><label for="rNotes">Notes</label><textarea id="rNotes" rows="2">${esc(r.notes || "")}</textarea></div>
+      <div class="btn-row pg-modal-acts"><button type="button" id="rSave">Save</button><button type="button" class="secondary" data-close>Cancel</button>
+        ${isNew ? "" : `<span class="pg-spacer"></span><button type="button" class="danger" id="rDel">Delete</button>`}</div>`);
+    $("#rSave", m).onclick = async () => {
+      const next = { ...r, title: $("#rTitle", m).value.trim(), month: Number($("#rMonth", m).value), offering: $("#rOff", m).value, vendor: $("#rVendor", m).value.trim(), notes: $("#rNotes", m).value.trim() };
+      if (!next.title) { toast("Say what to do.", true); return; }
+      try { await S.saveReminder(next, myName()); state.reminders = state.reminders.filter((x) => x.id !== next.id).concat([next]); close(); toast("Saved."); route(); } catch (e) { fail(e); }
+    };
+    if ($("#rDel", m)) $("#rDel", m).onclick = async () => {
+      if (!$("#rDel", m).dataset.sure) { $("#rDel", m).dataset.sure = "1"; $("#rDel", m).textContent = "Tap again to delete"; return; }
+      try { await S.removeReminder(r.id); state.reminders = state.reminders.filter((x) => x.id !== r.id); close(); toast("Deleted."); route(); } catch (e) { fail(e); }
+    };
+  }
+
+  // On a client's page: what they could also use
+  function couldAlso(c) {
+    const open = OFF.filter((o) => !hasOffering(c.id, o.k) && !(oppOf(c.id, o.k) && ["booked", "not_fit"].includes(oppOf(c.id, o.k).status)));
+    return open.length ? `<h2 class="pg-h">Could also use <a class="small" href="#sales">Sales</a></h2><div class="sl-chips">${open.map((o) => `<span class="pg-tag ${oppOf(c.id, o.k) ? "brown" : ""}">${esc(o.label)}${oppOf(c.id, o.k) ? " · offered" : ""}</span>`).join("")}</div>` : "";
   }
 
   // =====================================================================

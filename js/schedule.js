@@ -124,6 +124,19 @@
     return !!st.days && estDays(e, today) > st.days;
   }
 
-  window.HHSchedule = { EST_STAGES, EST_CLOSED, estOpen, estDays, estLate, categoryFor, CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
+  // What we offer, for Sales: a client "has" one when a service or last
+  // year's work matches it
+  const OFFERINGS = [
+    { k: "flowers", label: "Seasonal flowers", short: "Flowers", re: /flower|annual|armstrong|berridge|bloom/i },
+    { k: "herbs", label: "Herb or vegetable garden", short: "Herbs", re: /herb|vegetable|veggie/i },
+    { k: "trees", label: "Tree pruning", short: "Trees", re: /tree|prun|arbor|palm|heartwood/i },
+    { k: "nutrition", label: "EZ-FLO nutrition", short: "EZ-FLO", re: /ez-?flo|fertigat|nutri/i },
+    { k: "pest", label: "Plant health and pest care", short: "Plant health", re: /pest|treat|insect|mite|fung|plant health|american tree/i },
+    { k: "irrigation", label: "Irrigation check", short: "Irrigation", re: /irrigat|drip|sprinkler|controller|valve/i },
+    { k: "decor", label: "Holiday decor and lights", short: "Decor", re: /holiday|christmas|lights?\b|decor|centerpiece/i },
+  ];
+  const offeringFor = (text) => { const t = String(text || ""); for (const o of OFFERINGS) if (o.re.test(t)) return o.k; return ""; };
+
+  window.HHSchedule = { OFFERINGS, offeringFor, EST_STAGES, EST_CLOSED, estOpen, estDays, estLate, categoryFor, CADENCES, BY, CATEGORIES, MONTHS, due, month, lastVisit, iso, addDays, runsIn,
     label: (k) => (BY[k] || BY.monthly).label };
 })();
