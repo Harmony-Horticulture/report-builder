@@ -38,6 +38,7 @@
     car: svg('<path d="M5 17h14M6.5 17l1.6-5.2A2 2 0 0 1 10 10.4h4a2 2 0 0 1 1.9 1.4L17.5 17"/><circle cx="8" cy="18.5" r="1.5"/><circle cx="16" cy="18.5" r="1.5"/>'),
     newreport: svg('<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
     calendar: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14l2 2 4-4"/>'),
+    todo: svg('<rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8.5l1.5 1.5L12 7.5M8 14.5l1.5 1.5 2.5-2.5M14 9h3M14 15h3"/>'),
     photo: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>'),
     timereports: svg('<rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 3v3M16 3v3M8 13h3M8 16.5h6"/>'),
   };
@@ -47,6 +48,7 @@
     { group: "everyday", who: "everyone", icon: "time", name: "Time Tracker", what: "Log time, clock in and out, send in receipts and log mileage.", href: TT },
     { group: "everyday", who: "everyone", icon: "report", name: "Reports", what: "Write client property reports and punch lists, then send them.", href: "index.html" + q },
     { group: "everyday", who: "everyone", icon: "sops", name: "SOPs", what: "How we do things, step by step. Read or download any SOP.", href: "sops.html" + q },
+    { group: "everyday", who: "everyone", icon: "todo", name: "To-do list", what: "Tag a teammate on a to-do and get email reminders. Proposals to review live here too.", href: "todos.html" + q },
     { group: "quick", who: "everyone", icon: "plus", name: "Log time", what: "Clock in or out, or log hours for a client.", href: TT + "#log" },
     { group: "quick", who: "everyone", icon: "newreport", name: "New report", what: "Start a report for the property you're at.", href: "index.html" + q + "#/new" },
     { group: "quick", who: "everyone", icon: "receipt", name: "Send in a receipt", what: "Snap the receipt and say which client it's for.", href: TT + "#receipts" },

@@ -127,6 +127,16 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 
 **Setting it up:** run `supabase/22_photo_privacy.sql` once in Supabase > SQL Editor. It adds the NDA tick, the marketing role and the library. It also fills the library from every report so far. Try it without signing in: `photos.html?demo` (admin) or `photos.html?demo=marketing`.
 
+## To-do list
+
+`todos.html`: a shared to-do list for the whole team (not the marketing login). Add a to-do, **tag** the teammate who should do it, give it a due date and, if it fits, a client and a link. Set **Kind** to *Proposal to review* for a drafted proposal waiting on an OK; those collect under **Proposals to review**.
+
+- Views: **For me**, **I asked for**, **Proposals to review** and **Everyone**. Done to-dos from the last 30 days fold away at the bottom.
+- The person tagged gets an email right away. Each weekday at 7 AM Arizona time, everyone with open to-dos gets one reminder email listing what's overdue, due today or tomorrow, or has no date.
+- Anyone can add; the person tagged, the person who added it and admins can change or tick it done.
+- Admins see **My to-dos** at the top of the dashboard. Sample: `todos.html?demo` (or `?demo=kasey`).
+- Setup (once): run `supabase/23_todos.sql`, then deploy `supabase/functions/todo-reminders` with **Verify JWT off** (it uses the same `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets as the other email functions).
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).

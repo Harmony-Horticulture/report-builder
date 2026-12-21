@@ -82,7 +82,7 @@
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const since = isoDate(new Date(Date.now() - 180 * DAY));
-        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals, programs, visits, estimates, reminders] = await Promise.all([
+        const [leads, notes, intakes, reports, sends, entries, services, clients, people, snaps, actions, approvals, programs, visits, estimates, reminders, todos] = await Promise.all([
           soft(sb.from("leads").select("id, lead_date, created_at, updated_at, project_name, contact_name, company, email, phone, channel, stage, in_quickbooks, won_at, details")),
           soft(sb.from("lead_notes").select("lead_id, created_at, author_name, body, automatic").order("created_at", { ascending: false }).limit(60)),
           soft(sb.from("lead_intakes").select("lead_id, source, submitted_at").order("submitted_at", { ascending: false }).limit(30)),
@@ -99,8 +99,9 @@
           soft(sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", isoDate(new Date(Date.now() - 400 * DAY)))),
           soft(sb.from("vendor_estimates").select("id, client_id, title, vendor, stage, stage_dates, scheduled_for, created_at")),
           soft(sb.from("yearly_reminders").select("id, title, month, vendor, active")),
+          soft(sb.from("todos").select("id, title, kind, assigned_to, created_by_name, due_date").is("done_at", null)),
         ]);
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals, programs, visits, estimates, reminders };
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance: latestByKind(snaps), actions, approvals, programs, visits, estimates, reminders, todos };
       },
       // Mark a cash to-do done or dismissed, or undo that
       async act(row) { ok(await sb.from("cash_todo_actions").upsert(row, { onConflict: "todo_key" })); },
@@ -186,7 +187,11 @@
           { id: "e2", client_id: "c4", title: "Low-voltage path lights", vendor: "Landscaper", stage: "to_client", stage_dates: { to_client: day(9) } },
         ];
         const reminders = [{ id: "r1", title: "Holiday decor and lights", month: new Date().getMonth() + 1, vendor: "Landscaper", active: true }];
-        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [], programs, visits, estimates, reminders };
+        const todos = [
+          { id: "t1", title: "Review the email proposal: Alexandro pine trees", kind: "proposal", assigned_to: "u1", created_by_name: "Krista O'Malley", due_date: day(0) },
+          { id: "t2", title: "Order winter color for the Marigold pots", kind: "todo", assigned_to: "u4", created_by_name: "Kasey Harman", due_date: day(1) },
+        ];
+        return { leads, notes, intakes, reports, sends, entries, services, clients, people, finance, actions: readA(), approvals: [], programs, visits, estimates, reminders, todos };
       },
       async savePrefs(showFinances, startPage) {
         me.show_finances = showFinances; me.start_page = startPage;
@@ -622,7 +627,13 @@
     const fin = me.show_finances !== false;
     const page = location.hash.replace("#", "");
 
+    // Open to-dos tagged to me, overdue and due soonest first
+    const myTodos = (d.todos || []).filter((t) => t.assigned_to === me.id)
+      .sort((a, b) => (a.due_date ? 0 : 1) - (b.due_date ? 0 : 1) || String(a.due_date || "").localeCompare(String(b.due_date || "")));
+    const todayIso = isoDate(c.p.today);
     const ATT = [
+      { k: "todos", label: "My to-dos", sub: myTodos.length ? `${myTodos.filter((t) => t.kind === "proposal").length ? myTodos.filter((t) => t.kind === "proposal").length + " proposals to review · " : ""}${myTodos.filter((t) => t.due_date && t.due_date <= todayIso).length} due today or overdue` : "Nothing tagged to you", color: "green", list: myTodos,
+        row: (t) => [`${t.kind === "proposal" ? "Proposal: " : ""}${t.title}`, `${t.due_date ? (t.due_date < todayIso ? "Overdue · was due " : "Due ") + niceDate(t.due_date) : "No due date"} · from ${String(t.created_by_name || "a teammate").split(" ")[0]}`, "todos.html" + Q + "#mine"], all: "todos.html" + Q + "#mine", allLabel: "Open the to-do list" },
       { k: "fresh", label: "New leads to call", sub: "Nobody has reached out yet", color: "pink", list: c.att.fresh,
         row: (l) => [leadName(l), `${CHANNEL[l.channel] || ""} · ${niceDate(l.lead_date || l.created_at)}`, leadLink(l.id)], all: "leads.html" + Q },
       { k: "stale", label: "Gone quiet", sub: "Open leads with no update in 7+ days", color: "brown", list: c.att.stale,
@@ -647,7 +658,7 @@
         row: (r) => [r.client_name || "Untitled report", `${r.status === "review" ? "In review" : "Draft"} · ${consultantName(r) || c.person[r.user_id] || ""} · ${ago(r.updated_at)}`, reportLink(r)], all: "index.html", allLabel: "Open Reports" },
     ].filter((a) => fin || a.k !== "toExport");
     // Client work first, then leads, then time
-    const ORDER = ["visitsDue", "dueSoon", "estLate", "reminders", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
+    const ORDER = ["todos", "visitsDue", "dueSoon", "estLate", "reminders", "waitingOwner", "drafts", "fresh", "stale", "noQb", "pending", "toExport"];
     ATT.sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
 
     const maxPipe = Math.max(1, ...c.pipe.filter((x) => OPEN.includes(x.k)).map((x) => x.n));
