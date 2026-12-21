@@ -1176,7 +1176,10 @@
       if (me.role !== "admin") { location.replace("index.html"); return; }
       try { sessionStorage.setItem("hh-dash-seen", "1"); } catch (e) { /* private mode */ }
       shell(me);
-      const draw = async () => render(await S.load(), me);
+      const draw = async () => {
+        render(await S.load(), me);
+        if (window.HHPush && !location.hash.replace("#", "")) window.HHPush.offer(null, $("#view"), "afterbegin", ".dash-head");
+      };
       redraw = draw;
       await draw();
       window.addEventListener("hashchange", () => { markNav(); window.scrollTo(0, 0); draw().catch(console.error); });

@@ -224,6 +224,7 @@
       ${done.length ? `<div class="td-done-toggle"><button type="button" class="secondary small" id="tdDone">${state.showDone ? "Hide" : "Show"} done in the last 30 days (${done.length})</button></div>
         ${state.showDone ? `<div class="td-list" style="margin-top:10px">${done.map(row).join("")}</div>` : ""}` : ""}`;
     $("#tdAdd").onclick = () => openTodo(null);
+    if (window.HHPush) window.HHPush.offer(null, $("#view"), "afterbegin", ".pg-intro");
     $("#tdPropose").onclick = () => openProposal(null);
     $$("[data-view]").forEach((b) => (b.onclick = () => { history.replaceState(null, "", "#" + b.dataset.view); state.view = b.dataset.view; render(); }));
     if ($("#tdDone")) $("#tdDone").onclick = () => { state.showDone = !state.showDone; render(); };
