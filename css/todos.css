@@ -1,0 +1,23 @@
+/* To-do list */
+.td-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 16px; }
+.td-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.td-list { display: flex; flex-direction: column; gap: 8px; }
+.td-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 12px; align-items: start; background: var(--white); border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+.td-row.done { opacity: 0.6; }
+.td-row.done .td-title { text-decoration: line-through; }
+.td-tick { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--green, #009344); cursor: pointer; }
+.td-tick:disabled { cursor: default; }
+.td-main { min-width: 0; cursor: pointer; }
+.td-title { font-weight: 600; color: var(--brown); line-height: 1.35; word-break: break-word; }
+.td-meta { font-size: 0.8rem; color: var(--gray); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.td-notes { font-size: 0.84rem; margin-top: 6px; white-space: pre-wrap; word-break: break-word; }
+.td-tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.td-due.late { color: #A3125A; font-weight: 600; }
+.td-due.today { color: #006B31; font-weight: 600; }
+.td-done-toggle { margin-top: 18px; }
+.td-form .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 600px) {
+  .td-row { grid-template-columns: 28px 1fr; }
+  .td-tags { grid-column: 2; justify-content: flex-start; }
+  .td-form .row2 { grid-template-columns: 1fr; }
+}
