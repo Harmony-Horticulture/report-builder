@@ -3,6 +3,9 @@
 //   #due            Who's due where: overdue, this week, next week
 //   #clients        Every client with services and their monthly budget
 //   #client=ID      One client's services: add, change, stop
+//   #reviews        Annual Program Reviews (March to February)
+//   #estimates      Vendor estimates board, Needed to Scheduled
+//   #projects       Redo projects (Redo Project reports)
 // Tables: supabase/18_service_schedule.sql. Sample: programs.html?demo
 // The due-date math is in js/schedule.js (the dashboard uses it too).
 // =====================================================================
@@ -42,6 +45,7 @@
   function friendly(e) {
     const msg = (e && (e.message || String(e))) || "Something went wrong.";
     if (/client_services/.test(msg) && /does not exist|Could not find/.test(msg)) return "Client programs aren't set up in Supabase yet. Run supabase/18_service_schedule.sql.";
+    if (/vendor_estimates|estimate-files/.test(msg) && /does not exist|Could not find|not found/i.test(msg)) return "Vendor estimates aren't set up in Supabase yet. Run supabase/20_estimates_and_redo.sql.";
     if (/client_reviews/.test(msg) && /does not exist|Could not find/.test(msg)) return "Annual reviews aren't set up in Supabase yet. Run supabase/19_annual_reviews.sql.";
     if (/row-level security|permission denied/i.test(msg)) return "You don't have permission to do that.";
     if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your connection and try again.";
@@ -69,15 +73,18 @@
       async signOut() { await sb.auth.signOut(); },
       async load() {
         const soft = (q) => q.then((r) => (r.error ? [] : r.data || []));
-        const [clients, people, services, visits, reviews, serviceTypes] = await Promise.all([
+        const [clients, people, services, visits, reviews, serviceTypes, estRes, projects] = await Promise.all([
           sb.from("clients").select("id, name, qb_name, active").order("name").then(ok),
           sb.from("profiles").select("id, full_name, email, role, active").then(ok),
           sb.from("client_services").select("*").order("name").then(ok),
           sb.from("time_entries").select("client_id, user_id, entry_date").gte("entry_date", since).then(ok),
           soft(sb.from("client_reviews").select("*")),
           soft(sb.from("service_types").select("id, name, rate, billable")),
+          sb.from("vendor_estimates").select("*").then((r) => r),
+          soft(sb.from("reports").select("id, client_id, client_name, property, report_date, status, type_name, sections, content").eq("type_name", "Redo Project")),
         ]);
-        return { clients, people, services, visits, reviews, serviceTypes };
+        const estimatesMissing = !!estRes.error;
+        return { clients, people, services, visits, reviews, serviceTypes, estimates: estRes.data || [], estimatesMissing, projects };
       },
       // One client's program year: time (with materials) and billable receipts
       async clientYear(clientId, from, to) {
@@ -93,6 +100,19 @@
       },
       async save(s, by) { ok(await sb.from("client_services").upsert({ ...toRow(s), updated_at: new Date().toISOString(), updated_by_name: by })); },
       async remove(id) { ok(await sb.from("client_services").delete().eq("id", id)); },
+      async saveEstimate(e, by) {
+        const keep = ["id", "client_id", "report_id", "item_key", "title", "vendor", "stage", "stage_dates", "amount", "billing", "consultant", "scheduled_for", "file_path", "file_name", "notes"];
+        const row = Object.fromEntries(keep.filter((k) => k in e).map((k) => [k, e[k] === undefined ? null : e[k]]));
+        ok(await sb.from("vendor_estimates").upsert({ ...row, updated_at: new Date().toISOString(), updated_by_name: by }));
+      },
+      async removeEstimate(id) { ok(await sb.from("vendor_estimates").delete().eq("id", id)); },
+      async uploadEstimateFile(id, file) {
+        const ext = (String(file.name).match(/\.(\w+)$/) || [, "pdf"])[1].toLowerCase();
+        const path = `${id}/${Date.now()}.${ext}`;
+        ok(await sb.storage.from("estimate-files").upload(path, file, { contentType: file.type || "application/pdf", upsert: false }));
+        return { path };
+      },
+      async estimateFileUrl(path) { return ok(await sb.storage.from("estimate-files").createSignedUrl(path, 600)).signedUrl; },
     };
   }
 
@@ -120,11 +140,33 @@
       { client_id: 1, user_id: "u3", entry_date: day(12) }, { client_id: 1, user_id: "u1", entry_date: day(20) }, { client_id: 1, user_id: "u3", entry_date: day(70) },
       { client_id: 2, user_id: "u3", entry_date: day(5) }, { client_id: 3, user_id: "u2", entry_date: day(9) }, { client_id: 4, user_id: "u1", entry_date: day(33) },
     ];
+    const E = (client_id, title, vendor, stage, since, o = {}) => ({ id: uid(), client_id, report_id: o.report || null, title, vendor, stage, stage_dates: { needed: day(since + 2), [stage]: day(since) }, amount: o.amount ?? null, billing: o.billing || "billable", consultant: o.who || "Kasey Harman", scheduled_for: o.sched || null, file_path: null, file_name: null, notes: o.notes || "", created_at: day(since + 2) });
+    if (!db.estimates) db.estimates = [
+      E(2, "Prune the two mesquites at the front entry", "Heartwood Tree Care", "needed", 1, { report: "p1" }),
+      E(2, "Replace the drip line to the courtyard pots", "Sprinkler World", "asked", 11, { report: "p1" }),
+      E(1, "Winter pruning: ficus hedge and palms", "Heartwood Tree Care", "asked", 2),
+      E(3, "Root rot treatment on the olive", "American Tree & Plant Solutions", "received", 1, { amount: 640 }),
+      E(4, "Low-voltage path lights", "Landscaper", "to_client", 9, { amount: 2380, notes: "Sent to the owner with photos." }),
+      E(1, "Remove the dead Texas ranger and replant", "Landscaper", "approved", 3, { amount: 910 }),
+      E(5, "Gravel top-up at the entry", "Landscaper", "scheduled", 4, { amount: 1450, sched: H.addDays(today, 6) }),
+      E(6, "Herb garden boxes", "Landscaper", "done", 20, { amount: 780 }),
+    ];
+    const pic = (t) => ({ id: uid(), text: t });
+    const PI = (text, o) => ({ id: uid(), photo: null, text, note: "", tier: o.tier || "p2", assigned: o.who || "", due: o.due ? H.addDays(today, o.due) : "", date: day(o.seen || 6), status: o.st || "open", bill: o.bill || "billable", est_vendor: o.vendor || "" });
+    const projects = [{ id: "p1", client_id: 2, client_name: "Palo Verde Estate", property: "Front entry", report_date: day(6), status: "draft", type_name: "Redo Project",
+      sections: [{ key: "items", kind: "punchlist" }], content: { items: { items: [
+        PI("Prune the two mesquites at the front entry", { tier: "p1", who: "Heartwood Tree Care", due: 14, vendor: "Heartwood Tree Care" }),
+        PI("Replace the drip line to the courtyard pots", { who: "Landscaper", due: 21, vendor: "Sprinkler World" }),
+        PI("Plant new lantana along the walk", { who: "Stephanie Lara", due: 10, st: "progress" }),
+        PI("Remove the old pots and clean the entry", { who: "Landscaper", due: -2, st: "done", bill: "nb" }),
+        PI("Consider uplights on the saguaro", { who: "Kasey Harman", bill: "rec", tier: "p3" }),
+      ] } } }];
+    void pic;
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* private mode */ } };
     return {
       async me() { return { id: "u1", full_name: "Kasey Demo", role: "admin", active: true }; },
       async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
-      async load() { return { clients, people, services: clone(db.services), visits, reviews: clone(db.reviews || []), serviceTypes }; },
+      async load() { return { clients, people, services: clone(db.services), visits, reviews: clone(db.reviews || []), serviceTypes, estimates: clone(db.estimates), projects }; },
       async clientYear(clientId) {
         const e = (d, hours, st, mats) => ({ entry_date: day(d), hours, service_type_id: st, description: "", site_minimum_amount: null, entry_materials: mats || [] });
         if (String(clientId) !== "1") return { entries: [e(40, 2, "t1"), e(90, 1.5, "t1")], receipts: [] };
@@ -134,11 +176,15 @@
       async saveReview(r) { db.reviews = (db.reviews || []).filter((x) => !(String(x.client_id) === String(r.client_id) && x.year_start === r.year_start)).concat([clone({ ...r, updated_by_name: "Kasey Demo" })]); save(); },
       async save(s) { const i = db.services.findIndex((x) => x.id === s.id); if (i >= 0) db.services[i] = clone(s); else db.services.push(clone(s)); save(); },
       async remove(id) { db.services = db.services.filter((x) => x.id !== id); save(); },
+      async saveEstimate(e) { const i = db.estimates.findIndex((x) => x.id === e.id); if (i >= 0) db.estimates[i] = clone(e); else db.estimates.push(clone(e)); save(); },
+      async removeEstimate(id) { db.estimates = db.estimates.filter((x) => x.id !== id); save(); },
+      async uploadEstimateFile(id, file) { return { path: "demo/" + file.name }; },
+      async estimateFileUrl() { return "about:blank"; },
     };
   }
 
   const S = DEMO ? demoStore() : liveStore();
-  const state = { me: null, clients: [], people: [], services: [], visits: [], reviews: [], serviceTypes: [], who: sessionStorage.getItem("hh-programs-who") || "" };
+  const state = { me: null, clients: [], people: [], services: [], visits: [], reviews: [], serviceTypes: [], estimates: [], projects: [], who: sessionStorage.getItem("hh-programs-who") || "" };
   const myName = () => (state.me && (state.me.full_name || state.me.email)) || "";
   const clientName = (id) => (state.clients.find((c) => String(c.id) === String(id)) || {}).name || "Client";
   const q = DEMO ? "?demo" : "";
@@ -193,12 +239,14 @@
       <a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a>
       <a class="nav-link" data-page="clients" href="programs.html${q}#clients">Client programs</a>
       <a class="nav-link nav-sub" data-page="reviews" href="programs.html${q}#reviews">Annual reviews</a>
+      <a class="nav-link" data-page="estimates" href="programs.html${q}#estimates">Vendor estimates</a>
+      <a class="nav-link nav-sub" data-page="projects" href="programs.html${q}#projects">Redo projects</a>
       <a class="nav-link" href="leads.html${q}">Leads</a>
       <a class="nav-link" href="flowers.html${q}">Flower and garden planner</a>
       <a class="nav-link" href="index.html${q}">Reports</a>
       <a class="nav-link" href="sops.html${q}">SOPs</a>
       <a class="nav-link" href="${esc(TT)}">Time Tracker</a>`;
-    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a><a class="nav-link" data-page="clients" href="programs.html${q}#clients">Clients</a><a class="nav-link" data-page="reviews" href="programs.html${q}#reviews">Reviews</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
+    $("#bottomNav").innerHTML = `<a class="nav-link" href="dashboard.html${q}">Dashboard</a><a class="nav-link" data-page="due" href="programs.html${q}#due">Who's due</a><a class="nav-link" data-page="clients" href="programs.html${q}#clients">Clients</a><a class="nav-link" data-page="estimates" href="programs.html${q}#estimates">Estimates</a><a class="nav-link" href="index.html${q}">Reports</a><a class="nav-link" href="home.html${q}">All apps</a>`;
     const out = async () => { await S.signOut(); location.reload(); };
     $("#signOutBtn").onclick = out;
     $("#signOutBtnMobile").onclick = out;
@@ -209,13 +257,15 @@
   function route() {
     window.scrollTo(0, 0);
     const h = location.hash;
-    const page = /^#client=/.test(h) || h === "#clients" ? "clients" : /^#review/.test(h) ? "reviews" : "due";
+    const page = /^#client=/.test(h) || h === "#clients" ? "clients" : /^#review/.test(h) ? "reviews" : h === "#estimates" ? "estimates" : h === "#projects" ? "projects" : "due";
     $$("[data-page]").forEach((a) => a.classList.toggle("active", a.dataset.page === page));
     const m = h.match(/^#client=([\w-]+)/);
     if (m) return renderClient(m[1]);
     const r = h.match(/^#review=([\w-]+)/);
     if (r) return renderReview(r[1]);
     if (h === "#reviews") return renderReviews();
+    if (h === "#estimates") return renderEstimates();
+    if (h === "#projects") return renderProjects();
     if (h === "#clients") return renderClients();
     return renderDue();
   }
@@ -312,13 +362,16 @@
     const year = H.MONTHS.map((_, i) => list.reduce((t, s) => t + H.month(s, i + 1).amount, 0));
     const hoursYear = H.MONTHS.map((_, i) => list.reduce((t, s) => t + H.month(s, i + 1).hours, 0));
     const max = Math.max(1, ...year);
+    const ests = state.estimates.filter((e) => String(e.client_id) === String(c.id) && e.stage !== "not_needed").sort((a, b) => H.estOpen(b) - H.estOpen(a));
     $("#view").innerHTML = `
       <p class="small"><a href="#clients">‹ All clients</a></p>
       <div class="page-head"><div><p class="eyebrow">Client program</p><h1>${esc(c.name)}</h1></div>
         <div class="btn-row"><a class="btn secondary" href="#review=${esc(c.id)}">Annual review</a><button type="button" id="addSvc">+ Add a service</button></div></div>
       ${list.length ? `<div class="pg-cards">${list.map((s) => svcCard(s)).join("")}</div>` : `<div class="card pg-empty"><p>No services yet. Tap <b>+ Add a service</b> for each thing we do here on a schedule: site visits, flower maintenance, EZ-FLO refills, tree pruning, holiday lights.</p></div>`}
       ${list.length ? `<h2 class="pg-h">The year at our rates <span class="muted small">${money0(year.reduce((a, b) => a + b, 0))} · ${hrs(hoursYear.reduce((a, b) => a + b, 0))}, plus materials and vendor work</span></h2>
-      <div class="pg-year">${year.map((v, i) => `<div class="pg-mo" title="${H.MONTHS[i]}: ${money0(v)}, ${hrs(hoursYear[i])}"><i style="--h:${(v / max) * 100}%"></i><b>${v ? "$" + Math.round(v / 100) / 10 + "k" : ""}</b><span>${H.MONTHS[i]}</span></div>`).join("")}</div>` : ""}`;
+      <div class="pg-year">${year.map((v, i) => `<div class="pg-mo" title="${H.MONTHS[i]}: ${money0(v)}, ${hrs(hoursYear[i])}"><i style="--h:${(v / max) * 100}%"></i><b>${v ? "$" + Math.round(v / 100) / 10 + "k" : ""}</b><span>${H.MONTHS[i]}</span></div>`).join("")}</div>` : ""}
+      ${ests.length ? `<h2 class="pg-h">Vendor estimates <a class="small" href="#estimates">Open the board</a></h2><div class="es-row">${ests.map(estCard).join("")}</div>` : ""}`;
+    bindEstCards();
     $("#addSvc").onclick = () => openService({ id: uid(), client_id: c.id, name: "", category: "Maintenance", assigned_to: "", user_id: null, cadence: "monthly", months: null, hours_per_visit: null, summer_hours: null, rate: null, next_date: null, start_date: null, end_date: null, billable: true, vendor: "", notes: "", active: true }, true);
     $$("[data-edit]").forEach((b) => (b.onclick = () => openService(clone(state.services.find((s) => s.id === b.dataset.edit)))));
   }
@@ -417,6 +470,151 @@
     };
   }
 
+
+  // =====================================================================
+  // Vendor estimates board and redo projects
+  //   #estimates     Every vendor estimate from Needed to Scheduled, with
+  //                  the ones sitting too long flagged
+  //   #projects      Redo Project reports: items, who, billable, estimates
+  // Table: supabase/20_estimates_and_redo.sql. A punch list item with a
+  // vendor under "Vendor estimate" lands here on its own.
+  // =====================================================================
+  const STAGES = H.EST_STAGES, CLOSED = H.EST_CLOSED;
+  const stageOf = (k) => STAGES.concat(CLOSED).find((x) => x.k === k) || STAGES[0];
+  const BILLING = [["", "Not set"], ["billable", "Billable"], ["nb", "No charge"], ["rec", "Recommendation only"]];
+  const billLabel = (k) => (BILLING.find((b) => b[0] === (k || "")) || BILLING[0])[1];
+  const daysIn = (e) => H.estDays(e, today);
+  const late = (e) => H.estLate(e, today);
+  const openEstimates = () => state.estimates.filter((e) => STAGES.some((s) => s.k === e.stage));
+
+  function renderEstimates() {
+    const open = openEstimates();
+    const lateN = open.filter(late).length;
+    const closed = state.estimates.filter((e) => !STAGES.some((s) => s.k === e.stage)).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 30);
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Office</p><h1>Vendor estimates</h1></div>
+        <div class="btn-row"><button type="button" id="addEst">+ Add an estimate</button></div></div>
+      <p class="pg-intro muted">Every estimate we need from a vendor, from asking to scheduled. A report item with a vendor under <b>Vendor estimate</b> shows up under Needed on its own. Tap a card to move it along, add the amount or attach the estimate.${lateN ? ` <b class="pg-over">${lateN} ${lateN === 1 ? "is" : "are"} sitting too long.</b>` : ""}</p>
+      ${state.estimatesMissing ? `<div class="notice pg-notice">Vendor estimates aren't set up in Supabase yet. Run <code>supabase/20_estimates_and_redo.sql</code>.</div>` : ""}
+      <div class="es-board">${STAGES.map((st) => {
+        const list = open.filter((e) => e.stage === st.k).sort((a, b) => late(b) - late(a) || daysIn(b) - daysIn(a));
+        return `<section class="es-col"><h2>${esc(st.label)} <span>${list.length || ""}</span></h2><p class="es-tip">${esc(st.tip)}</p>
+          ${list.map(estCard).join("") || `<p class="es-none">Nothing here</p>`}</section>`;
+      }).join("")}</div>
+      ${closed.length ? `<details class="es-closed"><summary>Done and closed (${closed.length})</summary><div class="es-closed-list">${closed.map(estCard).join("")}</div></details>` : ""}`;
+    $("#addEst").onclick = () => openEstimate({ id: uid(), client_id: null, title: "", vendor: "", stage: "needed", stage_dates: { needed: today }, amount: null, billing: "", consultant: "", scheduled_for: null, notes: "" }, true);
+    bindEstCards();
+  }
+
+  function estCard(e) {
+    const st = stageOf(e.stage);
+    const d = daysIn(e);
+    const isLate = STAGES.some((s) => s.k === e.stage) && late(e);
+    return `<button type="button" class="es-card ${isLate ? "late" : ""}" data-est="${esc(e.id)}">
+      <strong>${esc(e.title || "Untitled")}</strong>
+      <span class="es-client">${esc(e.client_id ? clientName(e.client_id) : "No client")}</span>
+      <span class="es-meta">${esc([e.vendor, e.amount != null && e.amount !== "" ? money0(e.amount) : "", e.billing ? billLabel(e.billing) : ""].filter(Boolean).join(" · "))}</span>
+      <span class="es-when">${e.stage === "scheduled" && e.scheduled_for ? `Scheduled ${esc(nice(e.scheduled_for))}${isLate ? " · date passed" : ""}` : STAGES.some((s) => s.k === e.stage) ? `${esc(st.label)} ${d === 0 ? "today" : `${d} day${d === 1 ? "" : "s"}`}${isLate ? " · too long" : ""}` : esc(st.label)}${e.file_path ? " · 📎" : ""}</span>
+    </button>`;
+  }
+  const bindEstCards = () => $$("[data-est]").forEach((b) => (b.onclick = () => openEstimate(clone(state.estimates.find((x) => x.id === b.dataset.est)))));
+
+  function openEstimate(e, isNew) {
+    const v = (x) => (x == null ? "" : esc(x));
+    const team = state.people.filter((p) => p.active !== false).map((p) => p.full_name || p.email).filter(Boolean).sort();
+    const vendors = [...new Set(state.estimates.map((x) => x.vendor).concat(state.services.map((s) => s.vendor), ["Heartwood Tree Care", "American Tree & Plant Solutions", "Landscaper"]).filter(Boolean))].sort();
+    const st = stageOf(e.stage);
+    const idx = STAGES.findIndex((s) => s.k === e.stage);
+    const hist = STAGES.concat(CLOSED).filter((s) => e.stage_dates && e.stage_dates[s.k]).map((s) => `<li><b>${esc(s.label)}</b> ${esc(nice(e.stage_dates[s.k]))}</li>`).join("");
+    const { m, close } = modal(`
+      <h2>${isNew ? "Add a vendor estimate" : esc(e.title || "Vendor estimate")}</h2>
+      ${isNew ? "" : `<p class="small muted">${esc(e.client_id ? clientName(e.client_id) : "")}${e.report_id ? ` · <a href="index.html${q}#/report/${esc(e.report_id)}">Open the report</a>` : ""}</p>`}
+      ${!isNew && idx >= 0 && idx < STAGES.length - 1 ? `<div class="es-step"><span class="pg-tag ${late(e) ? "pink" : "green"}">${esc(st.label)} · ${daysIn(e)} day${daysIn(e) === 1 ? "" : "s"}</span><button type="button" id="eNext">${esc(st.next)} →</button></div>` : ""}
+      ${!isNew && e.stage === "scheduled" ? `<div class="es-step"><span class="pg-tag green">Scheduled</span><button type="button" id="eNext">Work is done ✓</button></div>` : ""}
+      <div class="grid2">
+        <div class="field"><label for="eClient">Client</label><select id="eClient"><option value="">Pick a client</option>${state.clients.filter((c) => c.active !== false || String(c.id) === String(e.client_id)).map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(e.client_id) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+        <div class="field"><label for="eTitle">What it's for</label><input id="eTitle" value="${v(e.title)}" placeholder="Prune the two mesquites at the front entry"></div>
+        <div class="field"><label for="eVendor">Vendor</label><input id="eVendor" list="eVendors" value="${v(e.vendor)}"><datalist id="eVendors">${vendors.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+        <div class="field"><label for="eStage">Step</label><select id="eStage">${STAGES.concat(CLOSED).map((s) => `<option value="${s.k}" ${s.k === e.stage ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
+        <div class="field"><label for="eAmt">Amount ($)</label><input id="eAmt" type="number" step="0.01" min="0" value="${v(e.amount)}"></div>
+        <div class="field"><label for="eBill">Billing</label><select id="eBill">${BILLING.map(([k, l]) => `<option value="${k}" ${k === (e.billing || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        <div class="field"><label for="eCons">Consultant</label><input id="eCons" list="eTeam" value="${v(e.consultant)}"><datalist id="eTeam">${team.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+        <div class="field"><label for="eSched">Scheduled for</label><input id="eSched" type="date" value="${v(e.scheduled_for)}"></div>
+      </div>
+      <div class="field"><label>Estimate file</label>
+        <div class="es-file">${e.file_path ? `<button type="button" class="ghost small" id="eOpen">📎 ${esc(e.file_name || "Open the estimate")}</button>` : `<span class="small muted">No file yet</span>`}
+          <label class="btn secondary small">${e.file_path ? "Replace" : "Attach the estimate"}<input type="file" id="eFile" accept="application/pdf,image/*" hidden></label></div></div>
+      <div class="field"><label for="eNotes">Notes</label><textarea id="eNotes" rows="2">${esc(e.notes || "")}</textarea></div>
+      ${hist ? `<ul class="es-hist">${hist}</ul>` : ""}
+      <div class="btn-row pg-modal-acts">
+        <button type="button" id="eSave">Save</button>
+        <button type="button" class="secondary" data-close>Cancel</button>
+        ${isNew ? "" : `<span class="pg-spacer"></span><button type="button" class="danger" id="eDel">Delete</button>`}
+      </div>`);
+    let file = null;
+    $("#eFile", m).onchange = (ev) => { file = ev.target.files[0] || null; if (file) toast(`${file.name} will be attached when you save.`); };
+    if ($("#eOpen", m)) $("#eOpen", m).onclick = async () => { try { window.open(await S.estimateFileUrl(e.file_path), "_blank", "noopener"); } catch (err) { fail(err); } };
+    const collect = (stage) => {
+      const next = { ...e, client_id: $("#eClient", m).value ? Number($("#eClient", m).value) || $("#eClient", m).value : null, title: $("#eTitle", m).value.trim(), vendor: $("#eVendor", m).value.trim(),
+        stage: stage || $("#eStage", m).value, amount: $("#eAmt", m).value === "" ? null : Number($("#eAmt", m).value), billing: $("#eBill", m).value,
+        consultant: $("#eCons", m).value.trim(), scheduled_for: $("#eSched", m).value || null, notes: $("#eNotes", m).value.trim(), stage_dates: { ...(e.stage_dates || {}) } };
+      if (next.stage !== e.stage || !next.stage_dates[next.stage]) next.stage_dates[next.stage] = today;
+      return next;
+    };
+    const put = async (next, msg) => {
+      if (!next.title) { toast("Say what the estimate is for.", true); return; }
+      try {
+        if (file) { const f = await S.uploadEstimateFile(next.id, file); next.file_path = f.path; next.file_name = file.name; }
+        await S.saveEstimate(next, myName());
+        const i = state.estimates.findIndex((x) => x.id === next.id);
+        if (i >= 0) state.estimates[i] = next; else state.estimates.push(next);
+        close(); toast(msg); route();
+      } catch (err) { fail(err); }
+    };
+    $("#eSave", m).onclick = () => put(collect(), "Saved.");
+    if ($("#eNext", m)) $("#eNext", m).onclick = () => {
+      const to = e.stage === "scheduled" ? "done" : STAGES[idx + 1].k;
+      if (to === "scheduled" && !$("#eSched", m).value) { toast("Add the date it's scheduled for first.", true); $("#eSched", m).focus(); return; }
+      put(collect(to), `Moved to ${stageOf(to).label}.`);
+    };
+    if ($("#eDel", m)) $("#eDel", m).onclick = async () => {
+      if (!$("#eDel", m).dataset.sure) { $("#eDel", m).dataset.sure = "1"; $("#eDel", m).textContent = "Tap again to delete"; return; }
+      try { await S.removeEstimate(e.id); state.estimates = state.estimates.filter((x) => x.id !== e.id); close(); toast("Deleted."); route(); } catch (err) { fail(err); }
+    };
+  }
+
+  // Redo projects: each Redo Project report with its items, people and estimates
+  function projectItems(r) {
+    const out = [];
+    for (const sec of r.sections || []) if (sec.kind === "punchlist") for (const it of (((r.content || {})[sec.key] || {}).items || [])) if (it.photo || String(it.text || "").trim()) out.push(it);
+    return out;
+  }
+  function renderProjects() {
+    const list = state.projects.slice().sort((a, b) => String(b.report_date || "").localeCompare(String(a.report_date || "")));
+    $("#view").innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Office</p><h1>Redo projects</h1></div>
+        <div class="btn-row"><a class="btn" href="index.html${q}#/new">+ Start a redo project</a></div></div>
+      <p class="pg-intro muted">A redo project is one report for the whole job, like the Casa Feliz front entry: a photo, the timing and the task for each item, who does it, and whether it's billable. Start a report in Reports as usual, add the items, and on the next step pick <b>Redo Project</b> as the kind of report. Items with a vendor under <b>Vendor estimate</b> go on the <a href="#estimates">estimates board</a>.</p>
+      ${list.length ? `<div class="pg-cards">${list.map((r) => {
+        const items = projectItems(r);
+        const n = (k) => items.filter((it) => (it.status || "open") === k).length;
+        const people = [...new Set(items.map((it) => it.assigned).filter(Boolean))];
+        const bill = items.filter((it) => it.bill === "billable").length;
+        const ests = state.estimates.filter((e) => e.report_id === r.id && e.stage !== "not_needed");
+        const pct = items.length ? Math.round((n("done") / items.length) * 100) : 0;
+        const dates = items.map((it) => it.due || it.date).filter(Boolean).sort();
+        return `<a class="card pg-card es-proj" href="index.html${q}#/report/${esc(r.id)}">
+          <div class="pg-card-head"><div><strong>${esc(r.client_name || "Client")}</strong> <span class="pg-cat">${esc(r.property || "")}</span></div><span class="pg-tag ${pct === 100 ? "green" : "brown"}">${pct}% done</span></div>
+          <div class="es-bar"><i style="width:${pct}%"></i></div>
+          <div class="pg-facts">
+            <span><b>Items</b>${items.length} · ${n("open")} open, ${n("progress")} in progress, ${n("done")} done</span>
+            <span><b>Timing</b>${dates.length ? `${esc(nice(dates[0]))} to ${esc(nice(dates[dates.length - 1]))}` : "Not set"}</span>
+            <span><b>Who</b>${esc(people.join(", ") || "Not assigned")}</span>
+            <span><b>Billable</b>${bill} of ${items.length} item${items.length === 1 ? "" : "s"}</span>
+            ${ests.length ? `<span><b>Vendor estimates</b>${ests.map((e) => `${esc(e.vendor)}: ${esc(stageOf(e.stage).label)}`).join(", ")}</span>` : ""}
+          </div></a>`;
+      }).join("")}</div>` : `<div class="card pg-empty"><p>No redo projects yet. In Reports, start a new report, add the items and pick <b>Redo Project</b> as the kind of report.</p></div>`}`;
+  }
 
   // =====================================================================
   // Annual Program Review and Budget (March to February)

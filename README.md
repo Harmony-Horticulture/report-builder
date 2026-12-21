@@ -95,6 +95,16 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 
 **Setting it up:** run `supabase/18_service_schedule.sql` and then `supabase/19_annual_reviews.sql` once in Supabase > SQL Editor. It also adds the starting list from the Ongoing Services by Month sheet (Bert, Binkowski, Musil and Stickles); Kristen's oversight rows come in with nobody assigned. Try it without signing in: `programs.html?demo`.
 
+## Vendor estimates and redo projects
+
+- **Billing on every item:** each punch list or report item can be **Billable**, **No charge** or **Recommendation only**. It shows on the item and in the report the client gets.
+- **Vendor estimate:** admins can type a vendor under **Vendor estimate** on an item. Once the report saves, the item shows up on the **Vendor estimates** board (`programs.html#estimates`) under Needed.
+- **The board** has one column per step: Needed, Asked, Received, With consultant, With client, Approved and Scheduled. A finished estimate moves to Done, Client declined or Not needed. Each card keeps the date of every step, the amount, billing, the consultant, the scheduled date, notes and the estimate file (PDF or photo).
+- **Flags:** a card turns pink when it sits too long at a step: 3 days at Needed, Received or With consultant, 7 days at Asked, With client or Approved, or a scheduled date that has passed. Those cards also show on the dashboard as **Estimates stuck**. Each client's page in Client programs lists that client's estimates. Estimates can also be added by hand with **+ Add an estimate**.
+- **Redo projects** (`programs.html#projects`): a redo project is a report whose kind is **Redo Project** (for example the Casa Feliz front entry). You start it in Reports like any report and pick Redo Project on the next step. The page shows each project's progress, timing, who's on it, how many items are billable, and its vendor estimates.
+
+**Setting it up:** run `supabase/20_estimates_and_redo.sql` once in Supabase > SQL Editor. It adds the estimates table, the private estimate-files folder, the Redo Project report kind and the rule that puts report items on the board.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).

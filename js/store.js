@@ -48,6 +48,16 @@
         { key: "followup", title: "Follow-up", kind: "notes", help: "Optional: next inspection and anything the client needs to approve." },
       ],
     },
+    {
+      name: "Redo Project",
+      description: "One report for a whole redo project (for example a front entry or a backyard): photo, timing and task for each item, who does it, billable or not, and any vendor estimate.",
+      sort_order: 4,
+      sections: [
+        { key: "scope", title: "Project Overview", kind: "notes", help: "What the project is, why we are doing it and the timing for the whole job." },
+        { key: "punch", title: "Project Items", kind: "punchlist", help: "One line per task: photo, when, what, who does it, billable or not, and the vendor if an estimate is needed." },
+        { key: "next", title: "Next Steps", kind: "notes", help: "Optional: what happens next and anything the client needs to approve." },
+      ],
+    },
   ];
 
   function friendlyError(err) {
