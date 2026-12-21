@@ -205,7 +205,11 @@
       if (route === "settings" && isAdmin()) { setActive("settings"); return await renderSettings(); }
       setActive("dashboard");
       return await renderDashboard();
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // An old link to a deleted report: say so and open the dashboard instead
+      if (e && e.missing) { toast(e.message, true); location.replace("#/dashboard"); return; }
+      fail(e);
+    }
   }
   window.addEventListener("hashchange", onRoute);
 

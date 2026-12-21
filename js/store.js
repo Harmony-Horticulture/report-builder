@@ -220,7 +220,10 @@
         );
       },
       async getReport(id) {
-        return check(await sb.from("reports").select("*").eq("id", id).single());
+        // A deleted report (or one this login can't open) comes back empty
+        const r = await check(await sb.from("reports").select("*").eq("id", id).maybeSingle());
+        if (!r) { const e = new Error("That report was deleted, or it isn't one you can open."); e.missing = true; throw e; }
+        return r;
       },
       async createReport(r) {
         const row = { ...r };
