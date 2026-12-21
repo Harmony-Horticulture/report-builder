@@ -136,6 +136,8 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 - Anyone can add; the person tagged, the person who added it and admins can change or tick it done.
 - Admins see **My to-dos** at the top of the dashboard. Sample: `todos.html?demo` (or `?demo=kasey`).
 - **Draft a proposal email:** type a short note (for example `Alexandro; Inspect 2 large pine trees with brown patches; Robbie; $350/ site visit; $150 per hour`) and tap **Fill in from the note**. The app fills in our "Next Steps for Your Landscaping and Plant Assessment" email with the same wording and bolding, changing only the name, service, fees, consultant and estimate (`js/proposal-email.js`). It goes on the list as a **Proposal to review**, tagged to Kasey. She opens it, checks it, taps **Copy email**, then **Open Gmail** and pastes. Attach the fee schedule and services menu PDFs. Needs `supabase/24_proposal_emails.sql`.
+- **Waiting on you:** the home page shows a strip and a count on the To-do list tile (and on the phone's app icon) for open to-dos tagged to you.
+- **Phone notifications:** tap **Turn on notifications** on the home page, once per phone or computer (on iPhone, add Harmony to the home screen first). Being tagged then pops up a notification as well as the email. Needs `supabase/25_push_notifications.sql` and the `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` secrets on todo-reminders (the public key is also in `js/config.js`).
 - Setup (once): run `supabase/23_todos.sql`, then deploy `supabase/functions/todo-reminders` with **Verify JWT off** (it uses the same `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets as the other email functions).
 
 ## Leads

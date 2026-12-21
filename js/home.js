@@ -195,6 +195,7 @@
       list = res.data || [];
     }
     try { if (navigator.setAppBadge) list.length ? navigator.setAppBadge(list.length) : navigator.clearAppBadge(); } catch (e) { /* not supported */ }
+    pushOffer(user);
     if (!list.length) return;
     const props = list.filter((t) => t.kind === "proposal").length;
     const late = list.filter((t) => t.due_date && t.due_date < today).length;
@@ -202,11 +203,51 @@
     const bits = [props && `${props} proposal${props > 1 ? "s" : ""} to review`, late && `${late} overdue`, dueToday && `${dueToday} due today`].filter(Boolean);
     const tile = document.querySelector('[data-app="todo"] strong');
     if (tile && !tile.querySelector(".hm-count")) tile.insertAdjacentHTML("beforeend", ` <span class="hm-count">${list.length}</span>`);
-    if (!document.querySelector(".hm-waiting")) {
+    if (!document.querySelector(".hm-waiting") && list.length) {
       $("#tiles").insertAdjacentHTML("afterbegin", `<a class="hm-waiting" href="todos.html${q}#mine">
         <strong>Waiting on you: ${list.length} to-do${list.length > 1 ? "s" : ""}</strong>
         <span>${esc(bits.join(" · ") || "Open your list")}</span><span class="hm-go">Open my to-dos →</span></a>`);
     }
+  }
+  // ------------------------------------------------------------------
+  // Phone notifications: one tap per device. iPhone needs the app added
+  // to the home screen first (Share > Add to Home Screen).
+  // ------------------------------------------------------------------
+  const b64 = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const raw = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+  async function pushOffer(user) {
+    if (DEMO || !cfg.VAPID_PUBLIC_KEY || document.querySelector(".hm-push")) return;
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    const installed = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    if (can && Notification.permission === "granted") {
+      // Already on: make sure this device is saved (a new phone, or the key changed)
+      try { await subscribe(); } catch (e) { /* try again next visit */ }
+      return;
+    }
+    if (can && Notification.permission === "denied") return;
+    let msg, btn = "";
+    if (can) { msg = "Get a notification on this device when someone tags you on a to-do or proposal."; btn = `<button type="button" id="pushOn">Turn on notifications</button>`; }
+    else if (ios && !installed) msg = "To get notifications on your iPhone, tap Share, then Add to Home Screen, and open Harmony from that icon.";
+    else return;
+    $("#tiles").insertAdjacentHTML("beforeend", `<div class="hm-push"><span>${esc(msg)}</span>${btn}</div>`);
+    if ($("#pushOn")) $("#pushOn").onclick = async () => {
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") { $(".hm-push").innerHTML = "<span>Notifications are off. You'll still get the emails.</span>"; return; }
+        await subscribe();
+        $(".hm-push").innerHTML = "<span>Notifications are on for this device.</span>";
+      } catch (e) { $(".hm-push").innerHTML = `<span>Couldn't turn on notifications: ${esc(e.message || e)}</span>`; }
+    };
+  }
+  async function subscribe() {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(cfg.VAPID_PUBLIC_KEY) });
+    const j = sub.toJSON();
+    const device = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Computer";
+    const { data: s } = await sb.auth.getSession();
+    const res = await sb.from("push_subscriptions").upsert({ user_id: s.session.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device }, { onConflict: "endpoint" });
+    if (res.error) throw new Error(res.error.message);
   }
   start();
 })();

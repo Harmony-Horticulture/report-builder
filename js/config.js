@@ -15,6 +15,9 @@ window.HH_CONFIG = {
   // Same Supabase project as the Time Tracker, so one login works in both
   SUPABASE_URL: "https://toqirqxhlisnvggxshxz.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_npyRIEu3nfnKbHHGcfc_Gg_5J3a7HSh", // "publishable" (anon) key
+  // Phone notifications: the public half of the web push key (the private
+  // half is the VAPID_PRIVATE_KEY secret on the todo-reminders function)
+  VAPID_PUBLIC_KEY: "BELL-GpjlJJ3Oj6rLx4NiSTdWfgrQJBerFr8bH81RaY9KHcQqCu9iR5tUCETPwAXOu_4A-rxoDvKUr1qswpJpC0",
 
   // The Time Tracker, opened from "Time tracker" in the menu
   TIME_TRACKER_URL: "https://harmony-horticulture.github.io/time-tracker/",
