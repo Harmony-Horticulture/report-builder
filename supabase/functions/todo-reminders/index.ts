@@ -14,10 +14,13 @@
 //
 // Deploy with "Verify JWT" off (the daily check has no user).
 // Secrets: the same GMAIL_APP_PASSWORD (and optional GMAIL_USER, APP_URL)
-// as send-report.
+// as send-report. Phone notifications also need VAPID_PUBLIC_KEY and
+// VAPID_PRIVATE_KEY (supabase/25_push_notifications.sql); without them
+// only the emails go.
 // =====================================================================
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import nodemailer from "npm:nodemailer@6.9.16";
+import webpush from "npm:web-push@3.6.7";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -88,6 +91,33 @@ function row(t: any, today: string) {
   </td></tr>`;
 }
 
+// Phone notifications to every device the person turned them on for.
+// Devices that are gone (unsubscribed, app deleted) are removed.
+// deno-lint-ignore no-explicit-any
+async function pushTo(admin: any, userId: string, msg: Record<string, unknown>, mailbox: string) {
+  const pub = Deno.env.get("VAPID_PUBLIC_KEY"), priv = Deno.env.get("VAPID_PRIVATE_KEY");
+  if (!pub || !priv) return 0;
+  const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
+  let sent = 0;
+  for (const s of subs || []) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg),
+        { vapidDetails: { subject: "mailto:" + mailbox, publicKey: pub, privateKey: priv }, TTL: 86400 });
+      sent++;
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
+      else console.error("push", (e as Error).message);
+    }
+  }
+  return sent;
+}
+// deno-lint-ignore no-explicit-any
+async function openCount(admin: any, userId: string) {
+  const { count } = await admin.from("todos").select("id", { count: "exact", head: true }).is("done_at", null).eq("assigned_to", userId);
+  return count || 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -119,7 +149,14 @@ Deno.serve(async (req) => {
       subject: `${from} tagged you: ${t.title}`,
       html: page(app, t.kind === "proposal" ? "Proposal to review" : "New to-do", `Hi ${esc(first || "there")}, ${esc(from)} tagged you on ${what}.`, row(t, today), "Open my to-dos"),
     });
-    return json({ ok: true, sent: true });
+    let pushed = 0;
+    try {
+      pushed = await pushTo(admin, t.assigned_to, {
+        title: `${from} tagged you${t.kind === "proposal" ? ": proposal to review" : ""}`,
+        body: `${t.title}${t.due_date ? " · " + when(t, today) : ""}`, url: "todos.html#mine", tag: "todo-" + t.id, count: await openCount(admin, t.assigned_to),
+      }, m.mailbox);
+    } catch (e) { console.error("push tagged", (e as Error).message); }
+    return json({ ok: true, sent: true, pushed });
   }
 
   if (body.action === "daily") {
@@ -145,6 +182,9 @@ Deno.serve(async (req) => {
         });
         sent++;
       } catch (e) { console.error("todo daily", uid, (e as Error).message); }
+      try {
+        await pushTo(admin, uid, { title: `Your to-dos today: ${items.length}`, body: late ? `${late} overdue. Tap to open your list.` : "Tap to open your list.", url: "todos.html#mine", tag: "todo-daily", count: items.length }, m.mailbox);
+      } catch (e) { console.error("push daily", uid, (e as Error).message); }
     }
     return json({ ok: true, sent });
   }

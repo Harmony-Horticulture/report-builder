@@ -4,7 +4,7 @@
 // saved copy is only used when there is no connection.
 // Supabase (logins, reports, photos) is never stored here.
 // =====================================================================
-const CACHE = "hh-reports-v88";
+const CACHE = "hh-reports-v89";
 const SHELL = [
   "./", "index.html", "css/app.css", "css/report.css",
   "js/config.js", "js/demo-clients.js", "js/store.js", "js/render.js", "js/exports.js", "js/sample-data.js", "js/geo.js", "js/app.js", "js/bottomnav.js",
@@ -44,4 +44,25 @@ self.addEventListener("fetch", (e) => {
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html")))
   );
+});
+
+// Phone notifications (todo-reminders sends these when someone is tagged)
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(d.title || "Harmony Horticulture", {
+      body: d.body || "", icon: "assets/icon-192.png", badge: "assets/icon-192.png", tag: d.tag || undefined, data: { url: d.url || "todos.html#mine" },
+    }),
+    self.navigator && self.navigator.setAppBadge && d.count ? self.navigator.setAppBadge(d.count).catch(() => {}) : null,
+  ]));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "todos.html#mine", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(self.registration.scope));
+    if (open) return open.navigate(url).then((c) => (c || open).focus());
+    return self.clients.openWindow(url);
+  }));
 });
