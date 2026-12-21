@@ -19,7 +19,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const TT = (cfg.TIME_TRACKER_URL || "https://harmony-horticulture.github.io/time-tracker/").replace(/\/?$/, "/");
   const q = DEMO ? "?demo" : "";
-  const ROLE_NAMES = { admin: "Admin", technician: "Technician", consultant: "Consultant" };
+  const ROLE_NAMES = { admin: "Admin", technician: "Technician", consultant: "Consultant", marketing: "Marketing" };
 
   const svg = (p) => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
   const ICONS = {
@@ -38,6 +38,7 @@
     car: svg('<path d="M5 17h14M6.5 17l1.6-5.2A2 2 0 0 1 10 10.4h4a2 2 0 0 1 1.9 1.4L17.5 17"/><circle cx="8" cy="18.5" r="1.5"/><circle cx="16" cy="18.5" r="1.5"/>'),
     newreport: svg('<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
     calendar: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14l2 2 4-4"/>'),
+    photo: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>'),
     timereports: svg('<rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 3v3M16 3v3M8 13h3M8 16.5h6"/>'),
   };
 
@@ -55,6 +56,7 @@
     { group: "office", who: "admin", icon: "list", name: "Leads list", what: "Every lead with intake answers and photos, Copy for QuickBooks and Excel.", href: "leads.html" + q },
     { group: "office", who: "admin", icon: "dash", name: "Dashboard", what: "Items due, approvals waiting, leads to call and the week's work.", href: "dashboard.html" + q },
     { group: "office", who: "admin", icon: "calendar", name: "Client programs", what: "Each client's recurring services and who's due where this week.", href: "programs.html" + q + "#due" },
+    { group: "office", who: "photos", icon: "photo", name: "Photo library", what: "Report photos marked Harmony, NDA or Personal. Marketing sees only Harmony photos.", href: "photos.html" + q },
     { group: "office", who: "admin", icon: "flower", name: "Flower and garden planner", what: "Seasonal flowers, herbs and vegetables: pricing and the order list.", href: "flowers.html" + q },
     { group: "office", who: "admin", icon: "people", name: "People and access", what: "Invite someone, set their role (admin, consultant, technician) or switch them off.", href: TT + "#people" },
     { group: "money", who: "admin", icon: "dash", name: "Finances", what: "Cash, money owed to us, what we owe and what's ready to bill.", href: "dashboard.html" + q + "#finances" },
@@ -71,7 +73,8 @@
     { id: "office", title: "Office", note: "Admins only" },
     { id: "money", title: "Finances and financial reports", note: "Admins only" },
   ];
-  const canUse = (app, role) => app.who === "everyone" || app.who === role;
+  // "everyone" is the field team and admins; a marketing login only gets the photo library
+  const canUse = (app, role) => (app.who === "everyone" && role !== "marketing") || app.who === role || (app.who === "photos" && (role === "admin" || role === "marketing"));
 
   // View as consultant: an admin can see the home page exactly as a
   // consultant does. Kept on this device until they switch back.
@@ -98,7 +101,7 @@
     $("#tiles").innerHTML = viewBar + GROUPS.map((g) => {
       const apps = APPS.filter((a) => a.group === g.id && canUse(a, role));
       if (!apps.length) return "";
-      const head = `${esc(g.title)}${g.note ? ` <span class="hm-note">${esc(g.note)}</span>` : ""}`;
+      const head = `${esc(g.title)}${g.note && role !== "marketing" ? ` <span class="hm-note">${esc(g.note)}</span>` : ""}`;
       if (g.id === "money" && !showMoney) {
         return `<details class="hm-group hm-fold"><summary><h2>${head}</h2><span class="hm-note">Tap to show</span></summary>${tiles(apps)}</details>`;
       }
@@ -116,7 +119,7 @@
   let sb = null;
   async function me() {
     if (DEMO) {
-      const role = params.get("demo") === "consultant" ? "consultant" : params.get("demo") === "technician" ? "technician" : "admin";
+      const role = ["consultant", "technician", "marketing"].includes(params.get("demo")) ? params.get("demo") : "admin";
       if (params.get("demo") === "kasey") return { full_name: "Kasey Demo", role: "admin", active: true, show_finances: false, start_page: "dashboard" };
       return { full_name: role === "admin" ? "Krista Demo" : "Casey Consultant", role, active: true };
     }

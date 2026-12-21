@@ -154,11 +154,12 @@
     { route: "settings", label: "Settings", admin: true },
   ];
   function renderShell() {
+    if (state.me.role === "marketing") { location.replace("photos.html"); return; }
     $("#loading").classList.add("hidden");
     $("#authView").classList.add("hidden");
     $("#appView").classList.remove("hidden");
     $("#whoName").textContent = state.me.full_name || state.me.email;
-    $("#whoRole").textContent = { admin: "Admin", technician: "Technician" }[state.me.role] || "Consultant";
+    $("#whoRole").textContent = { admin: "Admin", technician: "Technician", marketing: "Marketing" }[state.me.role] || "Consultant";
     $("#demoBanner").classList.toggle("hidden", S.mode !== "demo");
     const items = NAV.filter((n) => !n.admin || isAdmin());
     $("#sideNav").innerHTML = items.map((n, i) =>
@@ -766,6 +767,10 @@
   const firstLine = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
   // Due date starts as the day the item is added; tap it to change
   // (On the one entry page the due date starts empty: not every item needs one)
+  // Photo use (photo library, 22_photo_privacy.sql): Harmony photos can be
+  // used for marketing; NDA and Personal never leave Harmony
+  const PHOTO_USES = [["", "Harmony: fine for marketing"], ["nda", "NDA: never shared"], ["personal", "Personal: admins only"]];
+  const clientNda = (r) => { const c = (state.clients || []).find((x) => String(x.id) === String(r.client_id)); return !!(c && c.nda); };
   const newPunchItem = (date) => ({ id: uid(), photo: null, date, text: "", note: "", tier: "", assigned: "", due: state.report && R.isEntry(state.report) ? "" : todayIso(), status: "open", approval: "no", carried: "" });
   // Location of a punch list item (where its photo was taken)
   const wantsLoc = (secKey) => { const sec = state.report.sections.find((x) => x.key === secKey); return !!sec && sec.kind === "punchlist"; };
@@ -910,7 +915,7 @@
           <summary>
             <span class="ps-thumb">${it.photo ? `<img src="${esc(urls[it.photo.id] || "")}" alt="">` : ""}${R.photosOf(it).length > 1 ? `<i class="ps-more">+${R.photosOf(it).length - 1}</i>` : ""}</span>
             <span class="ps-main"><span class="ps-text">${esc(firstLine(it.text) || (entry ? "New observation" : "New item"))}</span>
-              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? (it.owner_decision ? (it.owner_decision.decision === "approved" ? "Approved" : "Declined") : "Approval needed") : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", R.billingLabel(it.bill), it.est_vendor ? `Estimate: ${it.est_vendor}` : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="ps-meta">${esc([R.tierShort(it.tier), it.due ? `Due ${R.shortDate(it.due)}` : "", it.assigned, it.month ? `Plan: ${R.monthShort(it.month)}` : "", it.approval === "yes" ? (it.owner_decision ? (it.owner_decision.decision === "approved" ? "Approved" : "Declined") : "Approval needed") : "", st === "done" && it.done_by ? `Done by ${it.done_by}` : st === "progress" ? "In progress" : "", it.carried ? `From ${R.shortDate(it.carried)}` : "", R.billingLabel(it.bill), it.est_vendor ? `Estimate: ${it.est_vendor}` : "", it.photo_use === "nda" ? "Photos: NDA" : it.photo_use === "personal" ? "Photos: Personal" : "", Geo.has(it.loc) ? "📍" : ""].filter(Boolean).join(" · "))}</span></span>
             <button type="button" class="ps-done ${st === "done" ? "on" : ""}" data-done data-sec="${k}" data-id="${id}" aria-pressed="${st === "done"}" title="Tap to mark complete"><span class="box" aria-hidden="true">${st === "done" ? "✓" : ""}</span>Done</button>
           </summary>
           <div class="punch-body">
@@ -946,6 +951,9 @@
                     : state.owner.approvers.length ? `<div class="hint">Shows in their client portal until they answer.</div>` : `<div class="hint">${esc(r.client_name || "This client")} has no client login yet${isAdmin() ? ": add one under Admin > Client logins" : ". Ask an admin to add one"} so they can approve online.</div>`}</div>` : ""}
                 <div class="field"><label>${entry ? "Date seen" : "Inspection date"}</label><input type="date" data-path="item:${k}:${id}:date" data-redraw value="${esc(it.date || "")}"></div>
                 <div class="field"><label>Billing</label><select data-path="item:${k}:${id}:bill" data-redraw>${opt([["", "Not set"], ...R.BILLING], it.bill || "")}</select></div>
+                ${R.photosOf(it).length ? (clientNda(r)
+                  ? `<div class="field"><label>Photo use</label><div class="hint" style="margin-top:8px">NDA client: these photos are never used for marketing.</div></div>`
+                  : `<div class="field"><label>Photo use</label><select data-path="item:${k}:${id}:photo_use" data-redraw>${opt(PHOTO_USES, it.photo_use || "")}</select></div>`) : ""}
                 ${isAdmin() || it.est_vendor ? `<div class="field"><label>Vendor estimate</label><input data-path="item:${k}:${id}:est_vendor" data-redraw value="${esc(it.est_vendor || "")}" list="estVendors" placeholder="Vendor, if we need an estimate" autocomplete="off">
                   <datalist id="estVendors"><option value="Heartwood Tree Care"><option value="American Tree &amp; Plant Solutions"><option value="Landscaper"></datalist>
                   ${it.est_vendor ? `<div class="hint">On the office's <a href="programs.html${S.mode === "demo" ? "?demo" : ""}#estimates" target="_blank" rel="noopener">estimates board</a> once saved.</div>` : ""}</div>` : ""}
@@ -2103,10 +2111,17 @@
       <div class="card">
         <h2>All clients <span class="small muted">(${state.clients.length})</span></h2>
         <input id="clQuery" placeholder="Search clients" value="${esc(q)}" style="margin-bottom:10px">
+        <p class="small muted">Tick <b>NDA</b> for a client with a confidentiality agreement: their report photos never go in the marketing photo library, and their reports should always have an access code.</p>
         <div class="rlist">${list.slice(0, 300).map((c) => `<div class="row"><div><div class="t">${esc(c.name)}${c.active === false ? ' <span class="small muted">(inactive)</span>' : ""}</div>
-          <div class="m">${esc([c.contact_name, c.contact_email].filter(Boolean).join(" · ") || "No contact yet")}</div></div></div>`).join("") || `<p class="small muted">No clients match.</p>`}</div>
+          <div class="m">${esc([c.contact_name, c.contact_email].filter(Boolean).join(" · ") || "No contact yet")}</div></div>
+          <label class="check small" style="margin-left:auto"><input type="checkbox" data-nda="${esc(c.id)}" ${c.nda ? "checked" : ""}> NDA</label></div>`).join("") || `<p class="small muted">No clients match.</p>`}</div>
         ${list.length > 300 ? `<p class="small muted">Showing the first 300. Search to narrow it down.</p>` : ""}
       </div>`;
+    $$("[data-nda]").forEach((b) => (b.onchange = async () => {
+      const c = state.clients.find((x) => String(x.id) === b.dataset.nda);
+      try { await S.updateClient(c.id, { nda: b.checked }); c.nda = b.checked; toast(b.checked ? `${c.name} is NDA: their photos are kept out of the marketing library.` : `${c.name} is no longer NDA.`); }
+      catch (e) { b.checked = !b.checked; fail(e); }
+    }));
     const qi = $("#clQuery");
     qi.oninput = () => { clearTimeout(state.clientQT); state.clientQT = setTimeout(async () => { state.clientQuery = qi.value; await renderClients(); const n = $("#clQuery"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
     $("#ncAdd").onclick = async () => {
@@ -2243,7 +2258,7 @@
         <div class="grid4">
           <div class="field"><label for="ivName">Name</label><input id="ivName"></div>
           <div class="field"><label for="ivEmail">Email</label><input id="ivEmail" type="email"></div>
-          <div class="field"><label for="ivRole">Role</label><select id="ivRole"><option value="consultant">Consultant</option><option value="technician">Technician</option><option value="admin">Admin</option></select></div>
+          <div class="field"><label for="ivRole">Role</label><select id="ivRole"><option value="consultant">Consultant</option><option value="technician">Technician</option><option value="admin">Admin</option><option value="marketing">Marketing (photo library only)</option></select></div>
           <div class="field" style="padding-top:28px"><button type="button" id="ivSend" style="width:100%">Send invitation</button></div>
         </div>
         ${invites.length ? `<p class="small"><b>Waiting to accept:</b> ${invites.map((i) => `${esc(i.full_name || i.email)} (${esc(i.email)}, ${esc(i.role)})`).join("; ")}</p>` : ""}
@@ -2252,7 +2267,7 @@
         <thead><tr><th>Name</th><th>Email</th><th>Title</th><th>Role</th><th>Active</th></tr></thead>
         <tbody>${people.map((p) => `<tr>
           <td>${esc(p.full_name)}</td><td>${esc(p.email)}</td><td>${esc([p.title, p.credentials].filter(Boolean).join(", "))}</td>
-          <td><select data-role="${esc(p.id)}" ${p.id === state.me.id ? "disabled" : ""}><option value="consultant" ${p.role === "consultant" ? "selected" : ""}>Consultant</option><option value="technician" ${p.role === "technician" ? "selected" : ""}>Technician</option><option value="admin" ${p.role === "admin" ? "selected" : ""}>Admin</option></select></td>
+          <td><select data-role="${esc(p.id)}" ${p.id === state.me.id ? "disabled" : ""}><option value="consultant" ${p.role === "consultant" ? "selected" : ""}>Consultant</option><option value="technician" ${p.role === "technician" ? "selected" : ""}>Technician</option><option value="admin" ${p.role === "admin" ? "selected" : ""}>Admin</option><option value="marketing" ${p.role === "marketing" ? "selected" : ""}>Marketing</option></select></td>
           <td><input type="checkbox" data-active="${esc(p.id)}" ${p.active ? "checked" : ""} ${p.id === state.me.id ? "disabled" : ""}></td></tr>`).join("")}</tbody>
       </table></div></div>`;
     $("#ivSend").onclick = async () => {

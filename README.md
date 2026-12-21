@@ -115,6 +115,18 @@ This is a preference, not a lock: every admin can still open Finances. **Setting
 
 **Setting it up:** run `supabase/21_sales_reminders.sql` once in Supabase > SQL Editor.
 
+## Private and marketing photos
+
+- **NDA tick:** each client in Reports > Clients has an **NDA** tick. All of an NDA client's photos are NDA.
+- **Photo use:** each report item with photos has a **Photo use** setting:
+  - **Harmony:** fine for marketing. This is the default.
+  - **NDA:** never shared.
+  - **Personal:** admins only.
+- **Photo library** (`photos.html`, on the home page): every report photo, which admins can filter by use, client or caption.
+- **Marketing role** (for Erin): invite them with the role **Marketing (photo library only)**. A marketing login opens straight into the Photo library and sees only Harmony photos. The database rules shut it out of reports, time, clients, leads and everything else, and it can open only the Harmony photo files.
+
+**Setting it up:** run `supabase/22_photo_privacy.sql` once in Supabase > SQL Editor. It adds the NDA tick, the marketing role and the library. It also fills the library from every report so far. Try it without signing in: `photos.html?demo` (admin) or `photos.html?demo=marketing`.
+
 ## Leads
 
 The **Leads** page (`leads.html`, linked from the menu for admins) keeps every new lead in one place: calls, texts and emails added with **+ Add a lead**, plus the website contact form and the New Client Intake form, which arrive on their own and match to existing leads by email or phone. Each lead moves through stages (New, Contacted, Waiting on intake form, Intake received, Site visit scheduled, Proposal sent, Won, Lost) and shows the full intake answers, notes and history. Every field has a Copy button, **Copy for QuickBooks** copies the customer details in one go, and **Export to Excel** downloads a branded spreadsheet. Slack gets a message for each new lead or intake form. **Setting it up:** [docs/LEADS.md](docs/LEADS.md).

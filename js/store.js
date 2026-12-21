@@ -184,6 +184,7 @@
       async addClient({ name, properties, contact_name = "", contact_email = "" }) {
         return check(await sb.from("clients").insert({ name, properties, contact_name, contact_email }).select("*").single());
       },
+      async updateClient(id, patch) { check(await sb.from("clients").update(patch).eq("id", id).select("id")); },
       async addClients(list) {
         const rows = list.map(({ name, properties, contact_name = "", contact_email = "" }) => ({ name, properties, contact_name, contact_email }));
         const out = [];
@@ -568,6 +569,7 @@
       },
       async listClients() { return clone(db.clients).sort((a, b) => a.name.localeCompare(b.name)); },
       async addClients(list) { const out = []; for (const c of list) out.push(await this.addClient(c)); return out; },
+      async updateClient(id, patch) { if (!isAdmin()) throw new Error("You don't have permission to do that."); Object.assign(db.clients.find((c) => c.id === id), patch); save(); },
       async addClient({ name, properties, contact_name = "", contact_email = "" }) {
         if (!isAdmin()) throw new Error("You don't have permission to do that.");
         if (db.clients.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new Error("That name is already used.");
