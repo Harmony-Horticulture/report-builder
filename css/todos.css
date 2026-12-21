@@ -21,3 +21,10 @@
   .td-tags { grid-column: 2; justify-content: flex-start; }
   .td-form .row2 { grid-template-columns: 1fr; }
 }
+/* Proposal email drafter */
+.tp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 18px; align-items: start; }
+.tp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.tp-fields .field.wide { grid-column: 1 / -1; }
+.tp-mail { border: 1px solid #E5E5E5; border-radius: 8px; padding: 14px 16px; background: #fff; font-size: 13px; max-height: 60vh; overflow-y: auto; }
+.tp-mail p { margin: 0; }
+@media (max-width: 760px) { .tp-grid, .tp-fields { grid-template-columns: 1fr; } }
