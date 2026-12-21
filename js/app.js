@@ -228,6 +228,7 @@
         <div><p class="eyebrow">${isAdmin() ? "Everyone's reports" : "My reports"}</p><h1>Dashboard</h1></div>
         <button id="newBtn">+ New Assessment</button>
       </div>
+      <div id="pushSlot"></div>
       <div class="card">
         <div class="filters">
           <div class="wide"><label for="fq">Search client or property</label><input id="fq" value="${esc(f.q || "")}" placeholder="Type a name"></div>
@@ -240,6 +241,7 @@
       </div>
       <div class="card"><div id="rlist" class="rlist"></div></div>`;
     $("#newBtn").onclick = () => go("new");
+    if (window.HHPush) window.HHPush.offer(null, $("#pushSlot"), "afterbegin");
     const draw = () => {
       const q = (f.q || "").toLowerCase();
       const rows = reports.filter((r) =>
