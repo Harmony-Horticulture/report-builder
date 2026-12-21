@@ -1598,6 +1598,8 @@
           ${polished && !sent ? `<button class="secondary" id="unpolishBtn" type="button">Undo polish</button>` : ""}
           <button class="secondary" id="docxBtn" type="button">Word</button>
           <button class="secondary" id="pdfBtn" type="button">PDF</button>
+          ${S.mode === "live" && state.settings.sop_drive_url ? `<button class="secondary" id="driveBtn" type="button" title="${r.content._drive ? "Saved to Drive " + esc(R.niceDate(String(r.content._drive.saved_at).slice(0, 10))) : "Save the PDF and photos to the client's Drive folder"}">${r.content._drive ? "Drive ✓" : "Save to Drive"}</button>` : ""}
+          ${r.content._drive && r.content._drive.folder_url ? `<a class="btn secondary" href="${esc(r.content._drive.folder_url)}" target="_blank" rel="noopener">Open Drive folder ↗</a>` : ""}
           ${sent ? `<button id="resendBtn" type="button" class="secondary">Send again</button>` : `<button id="sendBtn" type="button">Send</button>`}
         </div>
       </div>
@@ -1629,6 +1631,11 @@
     if (state.owner.approvals.length) R.addApprovals($(".preview-wrap"), shown, state.owner.approvals, false);
     $("#docxBtn").onclick = () => exportFile(shown, "docx");
     $("#pdfBtn").onclick = () => exportFile(shown, "pdf");
+    if ($("#driveBtn")) $("#driveBtn").onclick = async () => {
+      const b = $("#driveBtn"); b.disabled = true; b.textContent = "Saving to Drive…";
+      const out = await saveToDrive(r);
+      if (out.ok) renderReview(r.id); else { b.disabled = false; b.textContent = "Save to Drive"; }
+    };
     const va = $("#viewAs");
     if (va) va.onchange = () => { state.viewAs = va.value; renderReview(r.id); };
     $$("[data-layout]").forEach((b) => (b.onclick = async () => {
@@ -1645,6 +1652,50 @@
     };
     if ($("#polishBtn")) $("#polishBtn").onclick = () => runPolish(r);
     if ($("#unpolishBtn")) $("#unpolishBtn").onclick = () => undoPolish(r);
+  }
+
+  // Save the report's PDF and photos into the client's folder in the HHC
+  // Clients shared drive (integrations/sop-drive.gs, the same Web app as
+  // SOPs). Runs after each send, and from Save to Drive on the review page.
+  async function saveToDrive(r, quiet) {
+    const url = state.settings.sop_drive_url;
+    if (S.mode !== "live" || !url) return { ok: false };
+    try {
+      if (!quiet) toast("Saving to Google Drive…");
+      const shown = laidOut(r);
+      const photos = await X.loadPhotos(shown, S.photoUrl);
+      const pdf = await X.buildPdf(shown, photos);
+      const pdfB64 = (await X.blobToDataUrl(pdf)).split(",")[1];
+      const day = String(r.report_date || new Date().toISOString()).slice(0, 10);
+      // The folder is the client; a different property goes in the file names
+      const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim();
+      const client = safe(r.client_name || r.property);
+      const prop = safe(r.property) && safe(r.property).toLowerCase() !== client.toLowerCase() ? safe(r.property) : "";
+      const base = [client || "Client", prop, safe(r.type_name), r.report_date].filter(Boolean).join(" - ");
+      const list = [];
+      for (const s of r.sections) {
+        (((r.content[s.key] || {}).items) || []).forEach((it, n) => R.photosOf(it).forEach((ph, k) => {
+          if (!ph || !ph.path) return;
+          const what = String(it.text || it.note || "").split("\n")[0].replace(/[\\/:*?"<>|#%]+/g, "").trim().slice(0, 60);
+          list.push({ path: ph.path, name: `${day}${prop ? " " + prop : ""} ${s.title} ${n + 1}${k ? "-" + (k + 1) : ""}${what ? " " + what : ""}.jpg` });
+        }));
+      }
+      const links = await S.photoLinks(list.map((p) => p.path));
+      const body = {
+        action: "report", token: await S.token(), client: client, base, pdf: pdfB64,
+        photo_folder: [day, prop, safe(r.type_name) || "Report"].filter(Boolean).join(" - "), photos: list.filter((p) => links[p.path]).map((p) => ({ name: p.name, url: links[p.path] })),
+      };
+      const res = await fetch(url, { method: "POST", body: JSON.stringify(body) });
+      let out; try { out = await res.json(); } catch (e) { throw new Error("Google didn't answer as expected."); }
+      if (!out.ok) throw new Error(/Unknown|base|name/i.test(out.error || "") ? "The Drive script needs updating to save reports. See integrations/sop-drive.gs." : out.error);
+      r.content._drive = { folder_url: out.folder_url, pdf_url: out.pdf_url, saved_at: new Date().toISOString() };
+      await S.saveReport(r);
+      toast(`Saved to Drive: ${out.folder_name}${out.photos_saved ? `, ${out.photos_saved} photo${out.photos_saved > 1 ? "s" : ""}` : ""}${out.photos_failed ? ` (${out.photos_failed} couldn't be copied)` : ""}`);
+      return { ok: true };
+    } catch (e) {
+      toast("Couldn't save to Google Drive: " + S.friendlyError(e), true);
+      return { ok: false };
+    }
   }
 
   async function exportFile(r, kind) {
@@ -2013,6 +2064,8 @@
         }
         close();
         sentScreen(r, done, message);
+        // Keep a copy in the client's Drive folder (in the background)
+        saveToDrive(r, true);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Send Report";
         $("#sErr", m).textContent = (done.length ? `Sent to ${done.map((d) => d.name || d.email).join(", ")}, then stopped: ` : "") + S.friendlyError(e);
